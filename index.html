@@ -1187,6 +1187,13 @@ function buildSideNavHtml(counts){
         ${it.cnt!==""?`<span class="gk-nav-count">${it.cnt}</span>`:""}
       </button>`).join("")}
     </nav>
+    <div class="gk-side-foot">
+      <div class="sub" style="margin:0 4px 2px;font-size:11px;word-break:break-all">
+        ${safe(currentUser?.email || "")}
+      </div>
+      <button type="button" class="btn btn-outline" style="width:100%" onclick="exitToPortalHub()">⇄ Switch Panel</button>
+      <button type="button" class="btn btn-red" style="width:100%" onclick="signOutHub()">🚪 Logout</button>
+    </div>
   </aside>`;
 }
 
@@ -1218,6 +1225,7 @@ function renderWorkspace(){
         <b>${meta.name}</b>
       </div>
     </div>
+    <button type="button" class="btn btn-red" style="padding:7px 12px;font-size:12px" onclick="signOutHub()">Logout</button>
   </div>`;
   const shell = document.createElement("div");
   shell.className = "gk-shell";
