@@ -1943,10 +1943,10 @@ async function renderSellerPortal(box){
   window._gkSideCounts = { ...(window._gkSideCounts||{}), sellerOrders: undefined };
   loadSellerOrders();
   if(window._sellerOrdersUnsub){ window._sellerOrdersUnsub(); window._sellerOrdersUnsub = null; }
-  if(db){
+  if(db && currentUser){
     window._sellerOrdersUnsub = db.collection("gumaniHubOrders")
       .where("status","in",["Confirmed","Packing"])
-      .onSnapshot(()=> loadSellerOrders(), err=> console.warn("Seller snapshot:", err));
+      .onSnapshot(()=> loadSellerOrders(), err=> console.error("Seller snapshot denied:", err.code || err.message, err));
   }
 }
 
@@ -2639,8 +2639,8 @@ async function safeGetDocs(colName){
   try{
     return await db.collection(colName).get();
   }catch(e){
-    console.warn("Admin read failed:", colName, e);
-    return { docs: [], size: 0, forEach(){} };
+    console.error("Firestore read denied [" + colName + "]:", e.code || e.message, e);
+    return { docs: [], size: 0, forEach(){}, _err: e };
   }
 }
 
