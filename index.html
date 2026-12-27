@@ -519,6 +519,106 @@ body.in-panel .container{
 .badge.b-oos{background:#fee2e2;color:#991b1b;border:1px solid #fca5a5}
 .price-item-card.is-oos{opacity:.78;border-color:#fca5a5;background:#fff8f8}
 
+
+/* === Big Vertical Calling Verification Cards === */
+.verify-list{display:flex;flex-direction:column;gap:14px;margin-top:12px}
+.verify-card{
+  background:#fff;
+  border:1.5px solid #cbd5e1;
+  border-radius:18px;
+  padding:18px;
+  box-shadow:0 6px 20px rgba(15,23,42,.06);
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.verify-card.is-cancelled{
+  background:#fef2f2;
+  border-color:#fca5a5;
+}
+.verify-card-top{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  padding-bottom:10px;
+  border-bottom:1px solid #e2e8f0;
+}
+.verify-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+  font-size:13px;
+}
+.verify-field{
+  background:#f8fafc;
+  border:1px solid #e2e8f0;
+  border-radius:12px;
+  padding:10px 12px;
+}
+.verify-field small{
+  display:block;
+  font-size:10.5px;
+  font-weight:800;
+  color:#64748b;
+  text-transform:uppercase;
+  margin-bottom:2px;
+}
+.verify-actions{
+  display:flex;
+  gap:10px;
+  flex-wrap:wrap;
+  align-items:center;
+  padding-top:10px;
+  border-top:1px dashed #cbd5e1;
+}
+.verify-actions .btn,
+.verify-actions select{
+  padding:11px 16px;
+  font-size:13px;
+}
+.lock-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:4px 10px;
+  border-radius:999px;
+  font-size:11px;
+  font-weight:800;
+  background:#f1f5f9;
+  color:#334155;
+  border:1px solid #cbd5e1;
+}
+.lock-pill.cancelled{
+  background:#fee2e2;
+  color:#991b1b;
+  border-color:#fca5a5;
+}
+@media(max-width:640px){
+  .verify-grid{grid-template-columns:1fr}
+}
+
+
+.admin-impersonate-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  background:#0f2744;
+  color:#ffd43b;
+  border-radius:16px;
+  padding:10px 16px;
+  margin-bottom:12px;
+  font-size:12.5px;
+  font-weight:800;
+}
+.admin-impersonate-bar .btn{
+  padding:7px 12px;
+  font-size:12px;
+}
+
 </style>
 </head>
 <body>
@@ -603,6 +703,8 @@ let adminTab = "approvals";
 let sellerTab = "orders";
 let riderTab = "orders";
 let riderQueueTab = "pickup"; // "pickup" | "delivery"
+let adminImpersonateRole = null; // null | "rider" | "seller"
+let adminImpersonateTarget = null; // { uid, name, email, shopName, riderId, sellerId, phone, vehicleNumber, zone, market }
 
 function toggleSideDrawer(force){
   const next = typeof force === "boolean" ? force : !document.body.classList.contains("drawer-open");
@@ -1123,7 +1225,7 @@ function initFirebase(){
             toast("Google Login सफल है, लेकिन Firestore Rules ने Rider/Seller profile पढ़ने से रोका है।");
           }
         }
-        if(activePortal === "admin" && !isAuthorizedAdmin(u)){
+        if(activePortal === "admin" && !isAuthorizedAdmin(u) && !adminImpersonateRole){
           enteredPortal = null;
           document.body.classList.remove("in-panel");
           toast("इस Gmail को Admin अनुमति नहीं है। Rider/Seller Login के लिए संबंधित पैनल चुनें।");
@@ -1174,7 +1276,7 @@ async function googleLogin(){
     toast(firebaseAuthErrorMessage(e));
   }
 }
-function signOutHub(){ if(window._sellerOrdersUnsub){ window._sellerOrdersUnsub(); window._sellerOrdersUnsub = null; } if(auth) auth.signOut().then(()=>toast("Logged out")); }
+function signOutHub(){ adminImpersonateRole = null; adminImpersonateTarget = null; if(window._sellerOrdersUnsub){ window._sellerOrdersUnsub(); window._sellerOrdersUnsub = null; } if(auth) auth.signOut().then(()=>toast("Logged out")); }
 function openAuthForCurrentPortal(){ googleLogin(); }
 function goPortalPicker(){ window.scrollTo({top:0,behavior:"smooth"}); }
 
@@ -1252,6 +1354,74 @@ function buildSideNavHtml(counts){
   </aside>`;
 }
 
+
+function isAdminImpersonating(){
+  return Boolean(currentUser && isAuthorizedAdmin(currentUser) && adminImpersonateRole);
+}
+function getEffectiveRiderProfile(){
+  if(isAdminImpersonating() && adminImpersonateRole === "rider"){
+    return adminImpersonateTarget || {
+      uid: currentUser.uid,
+      riderId: "ADMIN-RIDER",
+      name: "Admin (Rider Control)",
+      email: currentUser.email,
+      phone: "",
+      vehicleNumber: "ADMIN-HUB",
+      zone: "All Zones",
+      status: "Approved"
+    };
+  }
+  return myRiderProfile;
+}
+function getEffectiveSellerProfile(){
+  if(isAdminImpersonating() && adminImpersonateRole === "seller"){
+    return adminImpersonateTarget || {
+      uid: currentUser.uid,
+      sellerId: "ADMIN-SELLER",
+      shopName: "Admin Store Control",
+      ownerName: currentUser.displayName || "Admin",
+      email: currentUser.email,
+      phone: "",
+      market: "All Markets",
+      status: "Approved"
+    };
+  }
+  return mySellerProfile;
+}
+async function openAdminAsRole(role, uidEncoded){
+  if(!currentUser || !isAuthorizedAdmin(currentUser)){ toast("Unauthorized"); return; }
+  const uid = decodeURIComponent(uidEncoded || "");
+  let target = null;
+  if(db && uid){
+    const col = role === "seller" ? "gumaniHubSellers" : "gumaniHubRiders";
+    const snap = await db.collection(col).doc(uid).get();
+    if(snap.exists) target = { id: snap.id, ...snap.data() };
+  }
+  adminImpersonateRole = role;
+  adminImpersonateTarget = target || {
+    uid: uid || currentUser.uid,
+    email: currentUser.email,
+    name: role === "rider" ? "Admin Rider Control" : undefined,
+    shopName: role === "seller" ? "Admin Seller Control" : undefined,
+    status: "Approved"
+  };
+  activePortal = role;
+  enteredPortal = role;
+  if(role === "seller") sellerTab = "orders";
+  if(role === "rider") riderTab = "orders";
+  document.body.classList.add("in-panel");
+  toast(`Admin Gmail से ${role.toUpperCase()} Panel open हो गया ✓`);
+  renderWorkspace();
+}
+function exitAdminImpersonation(){
+  adminImpersonateRole = null;
+  adminImpersonateTarget = null;
+  activePortal = "admin";
+  enteredPortal = "admin";
+  adminTab = "approvals";
+  renderWorkspace();
+}
+
 function renderWorkspace(){
   const box = document.getElementById("portalWorkspace");
   const panelMeta = {
@@ -1272,7 +1442,11 @@ function renderWorkspace(){
     return;
   }
   document.body.classList.add("in-panel");
-  const headerBar = `<div class="portal-focus-bar">
+  const impBanner = isAdminImpersonating() ? `<div class="admin-impersonate-bar">
+    <span>🛡️ Admin Gmail Active → Controlling <b>${safe(adminImpersonateRole.toUpperCase())}</b> (${safe(adminImpersonateTarget?.shopName || adminImpersonateTarget?.name || adminImpersonateTarget?.email || "")})</span>
+    <button type="button" class="btn btn-outline" onclick="exitAdminImpersonation()">← Back to Admin Panel</button>
+  </div>` : "";
+  const headerBar = `${impBanner}<div class="portal-focus-bar">
     <div class="portal-focus-title">
       <button type="button" class="btn btn-outline gk-mobile-menu-btn" onclick="toggleSideDrawer()">☰ Menu</button>
       <span style="font-size:24px">${meta.icon}</span>
@@ -1307,7 +1481,8 @@ function renderWorkspace(){
 
 /* ================= RIDER PORTAL ================= */
 async function renderRiderPortal(box){
-  if(!myRiderProfile){
+  const effRider = getEffectiveRiderProfile();
+  if(!effRider){
     box.innerHTML = `<div class="card" style="max-width:620px;margin:0 auto">
       <h2>Rider Registration Form</h2>
       <p class="sub">Gmail <b>${safe(currentUser.email)}</b> detect ho gayi hai. Basic details bhar kar Admin Approval ke liye bhejein.</p>
@@ -1323,11 +1498,11 @@ async function renderRiderPortal(box){
     </div>`;
     return;
   }
-  if(String(myRiderProfile.status||"").toLowerCase() !== "approved"){
+  if(String(effRider.status||"").toLowerCase() !== "approved"){
     box.innerHTML = `<div class="card" style="text-align:center;max-width:560px;margin:0 auto">
-      <h2>Rider Approval Status</h2><div class="sub">ID: <code>${safe(myRiderProfile.riderId||"JKRI")}</code></div>
-      <span class="badge ${myRiderProfile.status==='Rejected'?'b-rejected':'b-pending'}">${safe(myRiderProfile.status||'Pending')}</span>
-      <p class="sub" style="margin-top:10px">Name: <b>${safe(myRiderProfile.name)}</b> · Vehicle: <b>${safe(myRiderProfile.vehicleNumber)}</b> · Phone: <b>${safe(myRiderProfile.phone)}</b></p>
+      <h2>Rider Approval Status</h2><div class="sub">ID: <code>${safe(effRider.riderId||"JKRI")}</code></div>
+      <span class="badge ${effRider.status==='Rejected'?'b-rejected':'b-pending'}">${safe(effRider.status||'Pending')}</span>
+      <p class="sub" style="margin-top:10px">Name: <b>${safe(effRider.name)}</b> · Vehicle: <b>${safe(effRider.vehicleNumber)}</b> · Phone: <b>${safe(effRider.phone)}</b></p>
       <p style="font-size:13px;color:#475569">Admin Panel se approval milte hi aapka pickup &amp; delivery profile khul jayega.</p>
       <button type="button" class="btn btn-outline" onclick="loadRoleProfiles().then(renderWorkspace)">↻ Check Approval</button>
     </div>`;
@@ -1378,8 +1553,8 @@ async function renderRiderPortal(box){
   if(riderTab === "profile"){
     box.innerHTML = `<div class="card">
       <h2>Rider Profile</h2>
-      <p class="sub">ID: <code>${safe(myRiderProfile.riderId||"")}</code> · <span class="badge b-approved">Approved</span></p>
-      <div class="list-item"><div><b>${safe(myRiderProfile.name)}</b><small>Email: ${safe(myRiderProfile.email||currentUser.email)}</small><small>Mobile: ${safe(myRiderProfile.phone)} · Vehicle: ${safe(myRiderProfile.vehicleNumber)}</small><small>Zone: ${safe(myRiderProfile.zone||"Gumani")}</small></div></div>
+      <p class="sub">ID: <code>${safe(effRider.riderId||"")}</code> · <span class="badge b-approved">Approved</span></p>
+      <div class="list-item"><div><b>${safe(effRider.name)}</b><small>Email: ${safe(effRider.email||currentUser.email)}</small><small>Mobile: ${safe(effRider.phone)} · Vehicle: ${safe(effRider.vehicleNumber)}</small><small>Zone: ${safe(effRider.zone||"Gumani")}</small></div></div>
     </div>`;
     return;
   }
@@ -1387,7 +1562,7 @@ async function renderRiderPortal(box){
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
       <div>
         <h2>Rider Pickup &amp; Delivery Desk</h2>
-        <div class="sub">${safe(myRiderProfile.name)} · ${safe(myRiderProfile.vehicleNumber)}</div>
+        <div class="sub">${safe(effRider.name)} · ${safe(effRider.vehicleNumber)}</div>
       </div>
       <button type="button" class="btn btn-outline" onclick="loadRiderOrders()">↻ Refresh</button>
     </div>
@@ -1808,7 +1983,7 @@ function computeSellerDailyLedgers(orders, sellersList, settlements){
     if(k) sellerMeta.set(k, s.shopName || s.ownerName || s.email || "Seller");
   });
   if(mySellerProfile?.uid){
-    sellerMeta.set(String(mySellerProfile.uid), mySellerProfile.shopName || "My Store");
+    sellerMeta.set(String(effSeller.uid), effSeller.shopName || "My Store");
   }
 
   const paidMap = new Map();
@@ -1885,7 +2060,8 @@ async function markSellerDayPayment(sellerKey, sellerName, dayKey, dueAmount, gr
 }
 
 async function renderSellerPortal(box){
-  if(!mySellerProfile){
+  const effSeller = getEffectiveSellerProfile();
+  if(!effSeller){
     box.innerHTML = `<div class="card" style="max-width:620px;margin:0 auto">
       <h2>Seller Registration Form</h2>
       <p class="sub">Gmail <b>${safe(currentUser.email)}</b> se apni shop register karein. Admin approval ke baad Seller Panel khulega.</p>
@@ -1901,18 +2077,18 @@ async function renderSellerPortal(box){
     </div>`;
     return;
   }
-  if(String(mySellerProfile.status||"").toLowerCase() !== "approved"){
+  if(String(effSeller.status||"").toLowerCase() !== "approved"){
     box.innerHTML = `<div class="card" style="text-align:center;max-width:560px;margin:0 auto">
-      <h2>Seller Approval Status</h2><div class="sub">ID: <code>${safe(mySellerProfile.sellerId||"JKSL")}</code></div>
-      <span class="badge ${mySellerProfile.status==='Rejected'?'b-rejected':'b-pending'}">${safe(mySellerProfile.status||'Pending')}</span>
-      <p class="sub" style="margin-top:10px">Shop: <b>${safe(mySellerProfile.shopName)}</b> · Owner: <b>${safe(mySellerProfile.ownerName)}</b></p>
+      <h2>Seller Approval Status</h2><div class="sub">ID: <code>${safe(effSeller.sellerId||"JKSL")}</code></div>
+      <span class="badge ${effSeller.status==='Rejected'?'b-rejected':'b-pending'}">${safe(effSeller.status||'Pending')}</span>
+      <p class="sub" style="margin-top:10px">Shop: <b>${safe(effSeller.shopName)}</b> · Owner: <b>${safe(effSeller.ownerName)}</b></p>
       <button type="button" class="btn btn-outline" onclick="loadRoleProfiles().then(renderWorkspace)">Check Approval</button>
     </div>`;
     return;
   }
   if(sellerTab === "upload"){
     box.innerHTML = `<div class="card">
-      <h2>Add Verified Product — ${safe(mySellerProfile.shopName)}</h2>
+      <h2>Add Verified Product — ${safe(effSeller.shopName)}</h2>
       <div class="row-3">
         <label class="field"><span>Product Name *</span><input id="spName" placeholder="e.g. Chakki Atta 5kg" oninput="verifyAndPreviewCatalogUrl('sp')"></label>
         <label class="field"><span>Category</span><input id="spCat" value="Atta & Flour" oninput="verifyAndPreviewCatalogUrl('sp')"></label>
@@ -1988,7 +2164,7 @@ async function renderSellerPortal(box){
     <div class="bar-head">
       <div>
         <h2 style="margin:0">Order Confirm &amp; Packing Desk</h2>
-        <div class="sub" style="margin:2px 0 0">${safe(mySellerProfile.shopName)} · <code>${safe(mySellerProfile.sellerId||"")}</code></div>
+        <div class="sub" style="margin:2px 0 0">${safe(effSeller.shopName)} · <code>${safe(effSeller.sellerId||"")}</code></div>
       </div>
       <button type="button" class="btn btn-outline" onclick="loadSellerOrders()">Refresh</button>
     </div>
@@ -2130,7 +2306,7 @@ async function sellerAddProduct(){
   await withLoading(()=> db.collection("gumaniHubProducts").add({
     name, category, unit, price, mrp, description, summary,
     img: check.url, imgVerified: true, active: true,
-    sellerUid: currentUser.uid, sellerName: mySellerProfile.shopName,
+    sellerUid: currentUser.uid, sellerName: effSeller.shopName,
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
   }));
   toast("Verified catalog uploaded to Firebase ✓");
@@ -2726,8 +2902,9 @@ async function renderAdminPortal(box){
   const activeAccounts = ridersList.filter(x=>x.status==="Approved").length + sellersList.filter(x=>x.status==="Approved").length;
   const inactiveAccounts = ridersList.filter(x=>x.status!=="Approved").length + sellersList.filter(x=>x.status!=="Approved").length;
 
+  const showStats = adminTab !== "orders";
   box.innerHTML = `
-    <div class="stats-grid">
+    ${showStats ? `<div class="stats-grid">
       <div class="stat-tile"><small>Total Orders</small><b>${orders.length}</b></div>
       <div class="stat-tile"><small>Dispatched / Out</small><b>${dispatchedCount} / ${outForDeliveryCount}</b></div>
       <div class="stat-tile"><small>Delivered</small><b>${deliveredCount}</b></div>
@@ -2736,7 +2913,7 @@ async function renderAdminPortal(box){
       <div class="stat-tile"><small>Riders</small><b>${ridersList.length}</b></div>
       <div class="stat-tile"><small>Active Accounts</small><b>${activeAccounts}</b></div>
       <div class="stat-tile"><small>Inactive / Pending</small><b>${inactiveAccounts}</b></div>
-    </div>
+    </div>` : ""}
 
     <div id="adminTabBody"></div>`;
   const todayDeliveredCount = orders.filter(isDeliveredToday).length;
@@ -2754,30 +2931,46 @@ async function renderAdminPortal(box){
     const sellers = sSnap.docs.map(d=>({id:d.id,...d.data()}));
     const rHtml = riders.map(r=>{
       const isApp = String(r.status||"").toLowerCase() === "approved";
+      const openRBtn = `<button class="btn btn-primary" onclick="openAdminAsRole('rider','${encodeURIComponent(r.uid||r.id)}')">Open Rider</button>`;
       const btns = isApp
-        ? `<button class="btn btn-red" onclick="deleteRoleAccount('gumaniHubRiders','${r.id}')">Delete</button>`
-        : `<button class="btn btn-green" onclick="setRoleApproval('gumaniHubRiders','${r.id}','Approved')">Approve</button><button class="btn btn-red" onclick="setRoleApproval('gumaniHubRiders','${r.id}','Rejected')">Reject</button>`;
+        ? `${openRBtn}<button class="btn btn-red" onclick="deleteRoleAccount('gumaniHubRiders','${r.id}')">Delete</button>`
+        : `${openRBtn}<button class="btn btn-green" onclick="setRoleApproval('gumaniHubRiders','${r.id}','Approved')">Approve</button><button class="btn btn-red" onclick="setRoleApproval('gumaniHubRiders','${r.id}','Rejected')">Reject</button>`;
       return `<div class="list-item"><div><b>${safe(r.name)}</b> <span class="badge ${isApp?'b-approved':'b-pending'}">${safe(r.status||'Pending')}</span><small>${safe(r.email)} · ${safe(r.vehicleNumber)} · ${safe(r.phone)}</small></div><div class="actions-inline">${btns}</div></div>`;
     }).join("") || "<p class='sub'>No riders.</p>";
 
     const sHtml = sellers.map(sl=>{
       const isApp = String(sl.status||"").toLowerCase() === "approved";
+      const openSBtn = `<button class="btn btn-navy" onclick="openAdminAsRole('seller','${encodeURIComponent(sl.uid||sl.id)}')">Open Seller</button>`;
       const btns = isApp
-        ? `<button class="btn btn-red" onclick="deleteRoleAccount('gumaniHubSellers','${sl.id}')">Delete</button>`
-        : `<button class="btn btn-green" onclick="setRoleApproval('gumaniHubSellers','${sl.id}','Approved')">Approve</button><button class="btn btn-red" onclick="setRoleApproval('gumaniHubSellers','${sl.id}','Rejected')">Reject</button>`;
+        ? `${openSBtn}<button class="btn btn-red" onclick="deleteRoleAccount('gumaniHubSellers','${sl.id}')">Delete</button>`
+        : `${openSBtn}<button class="btn btn-green" onclick="setRoleApproval('gumaniHubSellers','${sl.id}','Approved')">Approve</button><button class="btn btn-red" onclick="setRoleApproval('gumaniHubSellers','${sl.id}','Rejected')">Reject</button>`;
       return `<div class="list-item"><div><b>${safe(sl.shopName)}</b> <span class="badge ${isApp?'b-approved':'b-pending'}">${safe(sl.status||'Pending')}</span><small>${safe(sl.email)} · ${safe(sl.ownerName)} · ${safe(sl.phone)}</small></div><div class="actions-inline">${btns}</div></div>`;
     }).join("") || "<p class='sub'>No sellers.</p>";
 
     tabBody.innerHTML = `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <h3 style="margin:0">Quick Panel Access (Same Admin Gmail)</h3>
+          <div class="actions-inline">
+            <button type="button" class="btn btn-primary" onclick="openAdminAsRole('rider','')">🛵 Open Rider Panel</button>
+            <button type="button" class="btn btn-navy" onclick="openAdminAsRole('seller','')">🏪 Open Seller Panel</button>
+          </div>
+        </div>
+      </div>
       <div class="card"><h3>Rider Approvals</h3>${rHtml}</div>
       <div class="card"><h3>Seller Approvals</h3>${sHtml}</div>`;
   }else if(adminTab === "orders"){
     const approvedRiders = rSnap.docs.map(d=>({id:d.id,...d.data()})).filter(r=>r.status==="Approved");
+    window._admOrdersCache = orders;
+    window._admApprovedRiders = approvedRiders;
     tabBody.innerHTML = `<div class="card">
-      <div class="bar-head"><h3>Orders Control, Calling Verification &amp; Rider Assignment</h3><button type="button" class="btn btn-outline" onclick="exportOrdersJson()">Export JSON</button></div>
-      <div class="filter-bar">
-        <input id="admOrderSearch" placeholder="Search order ID, name, phone..." oninput="filterAdminOrdersDom()">
-        <select id="admOrderStatusFilter" onchange="filterAdminOrdersDom()">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <h2 style="margin:0">📞 Calling Verification &amp; Orders</h2>
+        <button type="button" class="btn btn-outline" onclick="exportOrdersJson()">Export JSON</button>
+      </div>
+      <div class="row-2" style="margin-bottom:8px">
+        <input id="admOrderSearch" placeholder="Search order ID, name, phone, village..." oninput="filterAdminOrdersDom()" style="padding:11px 12px;border:1.5px solid #cbd5e1;border-radius:12px;background:#f8fafc">
+        <select id="admOrderStatusFilter" onchange="filterAdminOrdersDom()" style="padding:11px 12px;border:1.5px solid #cbd5e1;border-radius:12px;background:#f8fafc">
           <option value="">All Status</option>
           <option value="Pending">Pending</option>
           <option value="Confirmation Call">Confirmation Call</option>
@@ -2789,22 +2982,9 @@ async function renderAdminPortal(box){
           <option value="Cancelled">Cancelled</option>
         </select>
       </div>
-      <div id="admOrdersRows">${orders.map(o=>`<div class="list-item">
-      <div><b>#${safe(o.id.slice(0,8).toUpperCase())}</b> <span class="badge ${o.status==='Cancelled'?'b-cancelled':o.status==='Delivered'?'b-delivered':'b-pending'}">${safe(o.status||'Pending')}</span>
-      <small>${safe(o.customerName||'')} · ${safe(o.customerPhone||'')} · ${money(o.subtotal||0)}</small>
-      <small>Call Verified: <b>${o.callVerified?'YES ✓':'Pending'}</b> · Rider: <b>${safe(o.assignedRiderName||'Unassigned')}</b>${o.couponCode?` · Coupon: <b>${safe(o.couponCode)}</b> (-${money(o.couponDiscount||0)})`:''}</small></div>
-      <div class="actions-inline">
-        ${o.customerPhone?`<a class="btn btn-outline" href="tel:${safe(String(o.customerPhone).replace(/[^0-9+]/g,''))}" style="text-decoration:none">Call</a>`:""}<button class="btn btn-green" onclick="verifyOrderCall('${o.id}')">Confirm &amp; Send to Seller</button>
-        <select onchange="assignOrderRider('${o.id}',this.value)">
-          <option value="">Assign Rider...</option>
-          ${approvedRiders.map(r=>`<option value="${r.uid||r.id}" ${o.assignedRiderUid===(r.uid||r.id)?'selected':''}>${safe(r.name)} (${safe(r.vehicleNumber||'')})</option>`).join("")}
-        </select>
-        <select onchange="setOrderStatusDirect('${o.id}',this.value)">
-          ${["Pending","Confirmation Call","Confirmed","Packing","Dispatched","Picked Up","Delivered","Cancelled"].map(st=>`<option ${o.status===st?'selected':''}>${st}</option>`).join("")}
-        </select>
-      </div>
-    </div>`).join("")||"<p class='sub'>No orders.</p>"}</div></div>`;
-    window._admOrdersCache = orders;
+      <div id="admOrdersRows" class="verify-list"></div>
+    </div>`;
+    filterAdminOrdersDom();
   }else if(adminTab === "catalog"){
     const liveProds = pSnap.docs.map(d=>({id:d.id,...d.data()}));
     const merged = getMergedCatalog(liveProds);
@@ -2992,27 +3172,70 @@ function exportOrdersJson(){
   URL.revokeObjectURL(url);
   toast("Orders JSON exported ✓");
 }
+function renderVerifyCardHtml(o, approvedRiders){
+  const st = String(o.status || "Pending");
+  const isCancelled = st === "Cancelled" || o.cancelledByCallVerification === true;
+  const isDelivered = st === "Delivered";
+  const isLocked = isCancelled || isDelivered || o.statusLocked === true;
+  const itemsText = (o.items||[]).map(i=>`${safe(i.name)} × ${i.qty||1}`).join(", ") || "Parcel Item";
+  const phone = String(o.customerPhone || "").trim();
+  const telHref = phone ? `tel:${safe(phone.replace(/[^0-9+]/g,""))}` : "";
+  const badgeClass = isCancelled ? "b-cancelled" : isDelivered ? "b-delivered" : (st==="Confirmed"||st==="Packing"?"b-picked":"b-pending");
+
+  let actionsHtml = "";
+  if(isCancelled){
+    actionsHtml = `<span class="lock-pill cancelled">🔒 Cancelled &amp; Locked</span>` +
+      (o.cancelReason ? `<small style="color:#991b1b;font-weight:700">Reason: ${safe(o.cancelReason)}</small>` : "");
+  } else if(isDelivered){
+    actionsHtml = `<span class="lock-pill">🔒 Delivered &amp; Locked</span>`;
+  } else {
+    actionsHtml = `
+      ${telHref ? `<a class="btn btn-outline" href="${telHref}" style="text-decoration:none">📞 Call Customer</a>` : ""}
+      <button type="button" class="btn btn-green" onclick="verifyOrderCall('${o.id}')">✅ Confirm &amp; Send to Seller</button>
+      <button type="button" class="btn btn-red" onclick="cancelOrderWithReason('${o.id}')">✕ Cancel (Call Not Verified)</button>
+      <select onchange="assignOrderRider('${o.id}',this.value)" style="padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:12px;background:#fff">
+        <option value="">Assign Rider...</option>
+        ${(approvedRiders||[]).map(r=>`<option value="${r.uid||r.id}" ${o.assignedRiderUid===(r.uid||r.id)?'selected':''}>${safe(r.name)} (${safe(r.vehicleNumber||'')})</option>`).join("")}
+      </select>
+      <select onchange="setOrderStatusDirect('${o.id}',this.value)" style="padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:12px;background:#fff">
+        ${["Pending","Confirmation Call","Confirmed","Packing","Dispatched","Picked Up","Delivered","Cancelled"].map(s=>`<option value="${s}" ${st===s?'selected':''}>${s}</option>`).join("")}
+      </select>
+    `;
+  }
+
+  return `<div class="verify-card ${isCancelled?'is-cancelled':''}">
+    <div class="verify-card-top">
+      <div>
+        <b style="font-size:17px">Order #${safe(o.id.slice(0,8).toUpperCase())}</b>
+        <span class="badge ${badgeClass}" style="margin-left:8px">${safe(st)}</span>
+        ${isLocked ? `<span class="lock-pill ${isCancelled?'cancelled':''}" style="margin-left:6px">🔒 Locked</span>` : ""}
+      </div>
+      <b style="font-size:18px;color:var(--navy)">COD ${money(o.subtotal||o.total||0)}</b>
+    </div>
+    <div class="verify-grid">
+      <div class="verify-field"><small>Customer</small><b>${safe(o.customerName||'Customer')}</b></div>
+      <div class="verify-field"><small>Phone</small><b>${safe(phone||'—')}</b></div>
+      <div class="verify-field"><small>Address / Village</small><b>${safe([o.address,o.village,o.landmark].filter(Boolean).join(', ') || 'Gumani')}</b></div>
+      <div class="verify-field"><small>Call Verification</small><b>${isCancelled ? 'Failed / Cancelled' : (o.callVerified ? 'Verified ✓' : 'Pending')}</b></div>
+      <div class="verify-field" style="grid-column:1 / -1"><small>Items</small><b>${itemsText}</b></div>
+    </div>
+    <div class="verify-actions">${actionsHtml}</div>
+  </div>`;
+}
+
 function filterAdminOrdersDom(){
   const q = (document.getElementById("admOrderSearch")?.value||"").trim().toLowerCase();
   const st = document.getElementById("admOrderStatusFilter")?.value||"";
+  const approvedRiders = window._admApprovedRiders || [];
   const rows = (window._admOrdersCache||[]).filter(o=>{
-    const mQ = !q || `${o.id} ${o.customerName||""} ${o.customerPhone||""} ${o.village||""}`.toLowerCase().includes(q);
+    const itemsText = (o.items||[]).map(i=>i.name||"").join(" ");
+    const mQ = !q || `${o.id} ${o.customerName||""} ${o.customerPhone||""} ${o.village||""} ${itemsText}`.toLowerCase().includes(q);
     const mS = !st || (o.status||"Pending") === st;
     return mQ && mS;
   });
   const box = document.getElementById("admOrdersRows");
   if(!box) return;
-  box.innerHTML = rows.length ? rows.map(o=>`<div class="list-item">
-    <div><b>#${safe(o.id.slice(0,8).toUpperCase())}</b> <span class="badge ${o.status==='Cancelled'?'b-cancelled':o.status==='Delivered'?'b-delivered':'b-pending'}">${safe(o.status||'Pending')}</span>
-    <small>${safe(o.customerName||'')} · ${safe(o.customerPhone||'')} · ${money(o.subtotal||0)}</small>
-    <small>Call Verified: <b>${o.callVerified?'YES ✓':'Pending'}</b> · Rider: <b>${safe(o.assignedRiderName||'Unassigned')}</b></small></div>
-    <div class="actions-inline">
-      ${o.customerPhone?`<a class="btn btn-outline" href="tel:${safe(String(o.customerPhone).replace(/[^0-9+]/g,''))}" style="text-decoration:none">Call</a>`:""}<button class="btn btn-green" onclick="verifyOrderCall('${o.id}')">Confirm &amp; Send to Seller</button>
-      <select onchange="setOrderStatusDirect('${o.id}',this.value)">
-        ${["Pending","Confirmation Call","Confirmed","Packing","Dispatched","Picked Up","Delivered","Cancelled"].map(s=>`<option ${o.status===s?'selected':''}>${s}</option>`).join("")}
-      </select>
-    </div>
-  </div>`).join("") : "<p class='sub'>No matching orders.</p>";
+  box.innerHTML = rows.length ? rows.map(o=>renderVerifyCardHtml(o, approvedRiders)).join("") : "<p class='sub'>No matching orders.</p>";
 }
 
 async function deleteRoleAccount(col, uid){
@@ -3049,7 +3272,36 @@ async function verifyOrderCall(orderId){
   toast("Call Confirmed -> Sent to Seller Panel");
   renderWorkspace();
 }
+async function cancelOrderWithReason(orderId){
+  const ok = confirm("Is order ko Call Verification na hone ke karan permanently CANCEL karein? Iske baad status change nahi hoga.");
+  if(!ok) return;
+  const reason = "Call verification failed";
+  await withLoading(()=> db.collection("gumaniHubOrders").doc(orderId).update({
+    status: "Cancelled",
+    statusLocked: true,
+    callVerified: false,
+    cancelledByCallVerification: true,
+    cancelReason: reason,
+    cancelledAt: firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    "statusHistory.Cancelled": new Date().toISOString()
+  }));
+  toast("Order Cancelled & Locked ✓");
+  renderWorkspace();
+}
+
 async function setOrderStatusDirect(orderId, status){
+  const curSnap = await db.collection("gumaniHubOrders").doc(orderId).get();
+  const cur = curSnap.exists ? (curSnap.data()||{}) : {};
+  if(String(cur.status||"") === "Cancelled" || cur.statusLocked === true){
+    toast("Blocked: Order locked hai, status change nahi hoga.");
+    renderWorkspace();
+    return;
+  }
+  if(status === "Cancelled"){
+    await cancelOrderWithReason(orderId);
+    return;
+  }
   const patch = {
     status,
     updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -3061,6 +3313,7 @@ async function setOrderStatusDirect(orderId, status){
   }
   await withLoading(()=> db.collection("gumaniHubOrders").doc(orderId).update(patch));
   toast("Admin status updated: " + status);
+  renderWorkspace();
 }
 async function adminUploadProduct(){
   const name = (document.getElementById("apName")?.value||"").trim();
