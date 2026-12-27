@@ -619,6 +619,41 @@ body.in-panel .container{
   font-size:12px;
 }
 
+
+/* v22 loading experience + dashboard polish */
+.gk-loader-overlay{z-index:1200;backdrop-filter:blur(5px);background:rgba(241,246,252,.72)!important}
+.gk-loader-overlay.show{display:flex!important}
+.gk-loader-overlay:after{content:"Gumani Kart is loading…";position:absolute;top:calc(50% + 42px);font:800 13px Manrope,Arial,sans-serif;color:#0f2744;letter-spacing:.2px}
+.gk-spinner-ring{width:42px!important;height:42px!important;border-width:4px!important}
+#adminTabBody>.card:first-child{margin-top:4px}
+#adminTabBody .stats-grid{margin-top:14px}
+@media(max-width:640px){
+  .portal-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .portal-card{padding:12px 6px!important;min-width:0}
+  .portal-ico{width:48px!important;height:48px!important;border-radius:15px!important;font-size:23px!important}
+  .portal-card b{font-size:12px!important}
+  .portal-focus-bar{gap:8px;flex-wrap:wrap}
+  .gk-shell{gap:10px}
+  #adminTabBody .actions-inline .btn{flex:1 1 145px}
+}
+
+
+.gk-mobile-bottom-nav{display:none}
+@media(max-width:900px){
+  body.in-panel{padding-bottom:76px}
+  .gk-mobile-bottom-nav{
+    position:fixed;left:0;right:0;bottom:0;z-index:620;display:flex;gap:2px;
+    overflow-x:auto;overscroll-behavior-x:contain;padding:7px 6px calc(7px + env(safe-area-inset-bottom));
+    background:rgba(255,255,255,.97);backdrop-filter:blur(14px);
+    border-top:1px solid #dbe4ef;box-shadow:0 -8px 24px rgba(15,39,68,.10)
+  }
+  .gk-mobile-bottom-nav button{flex:1 0 66px;min-width:58px;border:0;background:transparent;color:#64748b;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 3px;border-radius:11px}
+  .gk-mobile-bottom-nav button span{font-size:17px;line-height:1.1}
+  .gk-mobile-bottom-nav button small{font-size:9.5px;font-weight:800;white-space:nowrap}
+  .gk-mobile-bottom-nav button.active{background:#eaf2ff;color:#155eaa}
+}
+
 </style>
 </head>
 <body>
@@ -699,7 +734,7 @@ let deletedCatalogIds = new Set();
 let auth = null, db = null, currentUser = null;
 let activePortal = "rider";
 let enteredPortal = null;
-let adminTab = "approvals";
+let adminTab = "home";
 let sellerTab = "orders";
 let riderTab = "orders";
 let riderQueueTab = "pickup"; // "pickup" | "delivery"
@@ -1205,8 +1240,10 @@ function initFirebase(){
       console.warn("Firebase auth persistence could not be set:", e.code || e.message);
     });
     auth.getRedirectResult().catch(e=>{
-      console.error("Google redirect sign-in failed:", e.code || e.message, e);
-      toast(firebaseAuthErrorMessage(e));
+      console.warn("Previous redirect flow was not completed:", e.code || e.message);
+      if(!String(e.message||"").toLowerCase().includes("missing initial state")){
+        toast(firebaseAuthErrorMessage(e));
+      }
     });
     auth.onAuthStateChanged(async u=>{
       currentUser = u;
@@ -1264,14 +1301,8 @@ async function googleLogin(){
   }catch(e){
     console.error("Google sign-in popup error:", e.code || e.message, e);
     if(["auth/popup-blocked","auth/operation-not-supported-in-this-environment"].includes(String(e.code || ""))){
-      try{
-        await auth.signInWithRedirect(provider);
-        return;
-      }catch(redirectError){
-        console.error("Google sign-in redirect error:", redirectError.code || redirectError.message, redirectError);
-        toast(firebaseAuthErrorMessage(redirectError));
-        return;
-      }
+      toast("Google popup block ho gaya. Chrome settings me Pop-ups allow karke isi page par dobara Login karein. Redirect login is browser me session-state error de sakta hai.");
+      return;
     }
     toast(firebaseAuthErrorMessage(e));
   }
@@ -1314,8 +1345,9 @@ function buildSideNavHtml(counts){
   const isAdm = activePortal === "admin";
   const isSel = activePortal === "seller";
   const items = isAdm ? [
+    { key:"home",       ico:"🏠", label:"Dashboard", cnt:"" },
     { key:"approvals", ico:"✅", label:"Approvals", cnt: (counts.riders||0)+(counts.sellers||0) },
-    { key:"orders",    ico:"📞", label:"Order Confirm", cnt: counts.orders||0 },
+    { key:"orders",    ico:"📦", label:"Pending Orders", cnt: counts.orders||0 },
     { key:"catalog",   ico:"📦", label:"Catalog", cnt: counts.catalog||0 },
     { key:"prices",    ico:"₹",  label:"Price Manager", cnt: "" },
     { key:"payouts",   ico:"💸", label:"Rider Payouts", cnt: counts.todayDelivered ?? 0 },
@@ -1418,8 +1450,26 @@ function exitAdminImpersonation(){
   adminImpersonateTarget = null;
   activePortal = "admin";
   enteredPortal = "admin";
-  adminTab = "approvals";
+  adminTab = "home";
   renderWorkspace();
+}
+
+
+
+function buildMobileBottomNav(){
+  const isAdm = activePortal === "admin";
+  const isSel = activePortal === "seller";
+  const items = isAdm ? [
+    ["home","⌂","Home"],["orders","📦","Orders"],["approvals","✓","Approvals"],["catalog","＋","Catalog"],["prices","₹","Prices"],["payouts","💸","Payouts"],["coupons","🎟","Coupons"],["help","☏","Help"]
+  ] : isSel ? [
+    ["orders","📦","Orders"],["upload","＋","Add"],["ledger","📒","Ledger"],["label","▦","Labels"]
+  ] : [
+    ["orders","🛵","Pickup"],["payout","💸","Payout"],["profile","🪪","Profile"]
+  ];
+  const current = isAdm ? adminTab : isSel ? sellerTab : riderTab;
+  return `<nav class="gk-mobile-bottom-nav" aria-label="Panel navigation">${items.map(([key,ico,label])=>
+    `<button type="button" class="${current===key?'active':''}" onclick="switchSideSection('${activePortal}','${key}')"><span>${ico}</span><small>${label}</small></button>`
+  ).join("")}</nav>`;
 }
 
 function renderWorkspace(){
@@ -1465,8 +1515,10 @@ function renderWorkspace(){
 
   box.innerHTML = headerBar;
   box.appendChild(shell);
+  box.insertAdjacentHTML("beforeend", buildMobileBottomNav());
   inner.innerHTML = `<div class="card" style="text-align:center;color:#64748b">Loading section...</div>`;
   const run = async ()=>{
+    showLoader();
     try{
       if(activePortal === "rider") await renderRiderPortal(inner);
       else if(activePortal === "seller") await renderSellerPortal(inner);
@@ -1474,6 +1526,8 @@ function renderWorkspace(){
     }catch(err){
       console.error("Panel render error:", err);
       inner.innerHTML = `<div class="card" style="color:#dc2626">Panel error: ${safe(err.message||err)}</div>`;
+    }finally{
+      hideLoader();
     }
   };
   run();
@@ -2216,7 +2270,8 @@ function isStrictVerifiedImageUrl(raw){
     const host = parsed.hostname.toLowerCase();
     const trustedHosts = [
       "images.unsplash.com","cdn.jsdelivr.net","raw.githubusercontent.com",
-      "upload.wikimedia.org","i.ibb.co","res.cloudinary.com","firebasestorage.googleapis.com"
+      "upload.wikimedia.org","i.ibb.co","res.cloudinary.com","firebasestorage.googleapis.com",
+      "gstatic.com","googleusercontent.com","ggpht.com"
     ];
     const hasImgExt = /\.(png|jpe?g|webp|avif)(\?.*)?$/i.test(parsed.pathname);
     const isTrusted = trustedHosts.some(h => host === h || host.endsWith("." + h));
@@ -2247,7 +2302,8 @@ function verifyAndPreviewCatalogUrl(prefix="sp"){
   const price = Number(priceInp?.value||0);
   const mrp = Number(mrpInp?.value||0) || Math.round(price*1.12);
   const desc = (descInp?.value||"").trim();
-  const summary = `${name} (${unit}) in ${cat} · Price ${price?money(price):"—"} · MRP ${mrp?money(mrp):"—"}${desc?" · "+desc:""}`;
+  const discountPct = mrp > price && mrp > 0 ? Math.round(((mrp-price)/mrp)*100) : 0;
+  const summary = `${name} (${unit}) in ${cat} · Price ${price?money(price):"—"} · MRP ${mrp?money(mrp):"—"} · Discount ${discountPct}%${desc?" · "+desc:""}`;
 
   if(!check.ok){
     _verifiedCatalogUrl = "";
@@ -2280,7 +2336,7 @@ function verifyAndPreviewCatalogUrl(prefix="sp"){
   meta.innerHTML = `
     <b>${safe(name)}</b>
     <span id="${prefix}UrlStatus" class="url-ok">Checking image load...</span>
-    <small><b>Details:</b> ${safe(cat)} · ${safe(unit)} · ${price?money(price):"—"} (MRP ${mrp?money(mrp):"—"})</small>
+    <small><b>Details:</b> ${safe(cat)} · ${safe(unit)} · ${price?money(price):"—"} (MRP ${mrp?money(mrp):"—"}) · <b>${discountPct}% OFF</b></small>
     <small><b>Summary:</b> ${safe(summary)}</small>
   `;
   box.appendChild(meta);
@@ -2902,7 +2958,7 @@ async function renderAdminPortal(box){
   const activeAccounts = ridersList.filter(x=>x.status==="Approved").length + sellersList.filter(x=>x.status==="Approved").length;
   const inactiveAccounts = ridersList.filter(x=>x.status!=="Approved").length + sellersList.filter(x=>x.status!=="Approved").length;
 
-  const showStats = adminTab !== "orders";
+  const showStats = adminTab === "home";
   box.innerHTML = `
     ${showStats ? `<div class="stats-grid">
       <div class="stat-tile"><small>Total Orders</small><b>${orders.length}</b></div>
@@ -2926,7 +2982,23 @@ async function renderAdminPortal(box){
   }
   const tabBody = document.getElementById("adminTabBody");
 
-  if(adminTab === "approvals"){
+  if(adminTab === "home"){
+    tabBody.innerHTML = `<div class="card">
+      <div class="bar-head"><div><h2 style="margin:0">Welcome to Gumani Kart Admin</h2><p class="sub">आज के operations का overview और quick access.</p></div><span class="badge b-active">Admin Control</span></div>
+      <div class="stats-grid">
+        <div class="stat-tile"><small>Pending Orders</small><b>${orders.filter(x=>["Pending","Confirmation Call"].includes(x.status||"Pending")).length}</b></div>
+        <div class="stat-tile"><small>Pending Riders</small><b>${ridersList.filter(x=>String(x.status||"Pending").toLowerCase()!=="approved").length}</b></div>
+        <div class="stat-tile"><small>Pending Sellers</small><b>${sellersList.filter(x=>String(x.status||"Pending").toLowerCase()!=="approved").length}</b></div>
+        <div class="stat-tile"><small>Catalog Products</small><b>${BASE_CATALOG.length + pSnap.size}</b></div>
+      </div>
+      <h3>Quick Actions</h3><div class="actions-inline">
+        <button class="btn btn-primary" onclick="switchSideSection('admin','orders')">📦 Pending Orders</button>
+        <button class="btn btn-outline" onclick="switchSideSection('admin','approvals')">✅ Approvals</button>
+        <button class="btn btn-outline" onclick="switchSideSection('admin','catalog')">➕ Add Catalog</button>
+        <button class="btn btn-outline" onclick="switchSideSection('admin','prices')">₹ Manage Prices</button>
+      </div>
+    </div>`;
+  }else if(adminTab === "approvals"){
     const riders = rSnap.docs.map(d=>({id:d.id,...d.data()}));
     const sellers = sSnap.docs.map(d=>({id:d.id,...d.data()}));
     const rHtml = riders.map(r=>{
