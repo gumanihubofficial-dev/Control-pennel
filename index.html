@@ -1767,7 +1767,7 @@ function renderRiderOrdersRows(rows){
     const isDelivered = st === "Delivered";
     const isFailed = st === "Delivery Failed";
     const itemsText = (o.items||[]).map(i=>`${safe(i.name)} × ${i.qty}`).join(", ") || "Parcel";
-    const riderPhone = o.assignedRiderPhone || myRiderProfile?.phone || "";
+    const riderPhone = o.dispatchedRiderPhone || o.assignedRiderPhone || (o.pickedUpBy === currentUser?.uid ? myRiderProfile?.phone : "") || "";
     const custPhone = String(o.customerPhone || "").trim();
     const telHref = formatPhoneHref(custPhone);
     const callBtnHtml = custPhone
@@ -2048,10 +2048,29 @@ async function confirmRiderScan(orderId, mode, expectedQr){
       toast("Blocked: Seller packet confirmation ke baad hi pickup hoga");
       return;
     }
+    // Snapshot the identity of the rider who actually scanned the pickup QR.
+    // Do not rely on the admin-assigned rider: another approved rider may perform pickup.
+    let dispatchRider = myRiderProfile || {};
+    if(!dispatchRider.name || !dispatchRider.phone){
+      try{
+        const riderSnap = await db.collection("gumaniHubRiders").doc(currentUser.uid).get();
+        if(riderSnap.exists) dispatchRider = {...dispatchRider, ...riderSnap.data()};
+      }catch(profileErr){ console.warn("Could not refresh rider profile", profileErr); }
+    }
+    const actualRiderName = dispatchRider.name || dispatchRider.fullName || currentUser.displayName || currentUser.email || "Rider";
+    const actualRiderPhone = dispatchRider.phone || dispatchRider.mobile || dispatchRider.phoneNumber || "";
     await withLoading(()=> db.collection("gumaniHubOrders").doc(orderId).update({
       status: "Dispatched",
       pickedUpBy: currentUser.uid,
       pickedUpAt: firebase.firestore.FieldValue.serverTimestamp(),
+      dispatchedBy: currentUser.uid,
+      dispatchedRiderUid: currentUser.uid,
+      dispatchedRiderName: actualRiderName,
+      dispatchedRiderPhone: actualRiderPhone,
+      // Keep the display snapshot aligned with the rider who actually dispatched it.
+      assignedRiderUid: currentUser.uid,
+      assignedRiderName: actualRiderName,
+      assignedRiderPhone: actualRiderPhone,
       "statusHistory.Dispatched": new Date().toISOString()
     }));
     toast("Pickup verified -> Moved to Delivery Section ✓");
@@ -3375,6 +3394,8 @@ function renderVerifyCardHtml(o, approvedRiders){
   const isLocked = isCancelled || isDelivered || o.statusLocked === true;
   const itemsText = (o.items||[]).map(i=>`${safe(i.name)} × ${i.qty||1}`).join(", ") || "Parcel Item";
   const phone = String(o.customerPhone || "").trim();
+  const isUpi=String(o.paymentMethod||'').toUpperCase()==='UPI';
+  const paymentLine=isUpi?`<div class="verify-field"><small>Payment</small><b>UPI · ${safe(o.paymentStatus||'Awaiting UTR')}</b></div><div class="verify-field"><small>UTR / Transaction ID</small><b>${safe(o.utr||'—')}</b></div><div class="verify-field"><small>Amount submitted</small><b>₹${safe(o.paidAmount??o.subtotal??0)}</b></div><div class="verify-field"><small>Payment mobile</small><b>${safe(o.paymentMobile||'—')}</b></div>`:`<div class="verify-field"><small>Payment</small><b>Cash on Delivery / ${safe(o.paymentMethod||'COD')}</b></div>`;
   const telHref = phone ? `tel:${safe(phone.replace(/[^0-9+]/g,""))}` : "";
   const badgeClass = isCancelled ? "b-cancelled" : isDelivered ? "b-delivered" : (st==="Confirmed"||st==="Packing"?"b-picked":"b-pending");
 
@@ -3387,7 +3408,7 @@ function renderVerifyCardHtml(o, approvedRiders){
   } else {
     actionsHtml = `
       ${telHref ? `<a class="btn btn-outline" href="${telHref}" style="text-decoration:none">📞 Call Customer</a>` : ""}
-      <button type="button" class="btn btn-green" onclick="verifyOrderCall('${o.id}')">✅ Confirm &amp; Send to Seller</button>
+      <button type="button" class="btn btn-green" onclick="verifyOrderCall('${o.id}')">${isUpi?'✅ Verify Payment &amp; Confirm Order':'✅ Confirm &amp; Send to Seller'}</button>
       <button type="button" class="btn btn-red" onclick="cancelOrderWithReason('${o.id}')">✕ Cancel (Call Not Verified)</button>
       <select onchange="assignOrderRider('${o.id}',this.value)" style="padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:12px;background:#fff">
         <option value="">Assign Rider...</option>
@@ -3406,13 +3427,14 @@ function renderVerifyCardHtml(o, approvedRiders){
         <span class="badge ${badgeClass}" style="margin-left:8px">${safe(st)}</span>
         ${isLocked ? `<span class="lock-pill ${isCancelled?'cancelled':''}" style="margin-left:6px">🔒 Locked</span>` : ""}
       </div>
-      <b style="font-size:18px;color:var(--navy)">COD ${money(o.subtotal||o.total||0)}</b>
+      <b style="font-size:18px;color:var(--navy)">${isUpi?'UPI':'COD'} ${money(o.subtotal||o.total||0)}</b>
     </div>
     <div class="verify-grid">
       <div class="verify-field"><small>Customer</small><b>${safe(o.customerName||'Customer')}</b></div>
       <div class="verify-field"><small>Phone</small><b>${safe(phone||'—')}</b></div>
       <div class="verify-field"><small>Address / Village</small><b>${safe([o.address,o.village,o.landmark].filter(Boolean).join(', ') || 'Gumani')}</b></div>
       <div class="verify-field"><small>Call Verification</small><b>${isCancelled ? 'Failed / Cancelled' : (o.callVerified ? 'Verified ✓' : 'Pending')}</b></div>
+      ${paymentLine}
       <div class="verify-field" style="grid-column:1 / -1"><small>Items</small><b>${itemsText}</b></div>
     </div>
     <div class="verify-actions">${actionsHtml}</div>
@@ -3459,7 +3481,12 @@ async function assignOrderRider(orderId, riderUid){
 }
 
 async function verifyOrderCall(orderId){
+  const orderSnap=await db.collection("gumaniHubOrders").doc(orderId).get();
+  const orderData=orderSnap.exists?(orderSnap.data()||{}):{};
+  if(orderData.paymentMethod==='UPI' && (!orderData.utr || orderData.paymentStatus!=='Pending Verification')){toast('UPI payment status is not awaiting verification.');return;}
+  if(orderData.paymentMethod==='UPI' && !confirm('Bank/UPI app mein actual credit check kar liya hai? UTR: '+(orderData.utr||'—')+' | Amount: ₹'+(orderData.paidAmount||0))){return;}
   await db.collection("gumaniHubOrders").doc(orderId).update({
+    ...(orderData.paymentMethod==='UPI'?{paymentStatus:'Verified',paymentVerifiedAt:firebase.firestore.FieldValue.serverTimestamp(),paymentVerifiedBy:auth.currentUser?.uid||''}:{}),
     callVerified: true,
     status: "Confirmed",
     confirmedAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -3469,11 +3496,14 @@ async function verifyOrderCall(orderId){
   renderWorkspace();
 }
 async function cancelOrderWithReason(orderId){
+  const orderSnap=await db.collection("gumaniHubOrders").doc(orderId).get();
+  const orderData=orderSnap.exists?(orderSnap.data()||{}):{};
   const ok = confirm("Is order ko Call Verification na hone ke karan permanently CANCEL karein? Iske baad status change nahi hoga.");
   if(!ok) return;
   const reason = "Call verification failed";
   await withLoading(()=> db.collection("gumaniHubOrders").doc(orderId).update({
     status: "Cancelled",
+    ...(orderData.paymentMethod==='UPI'?{paymentStatus:'Rejected / Not Received'}:{}),
     statusLocked: true,
     callVerified: false,
     cancelledByCallVerification: true,
