@@ -1759,12 +1759,18 @@ async function loadRiderOrders(){
   const box = document.getElementById("riderOrdersList");
   if(!box || !db) return;
   try{
-    const snap = await db.collection("gumaniHubOrders").limit(100).get();
-    const all = snap.docs.map(d=>({id:d.id,...d.data()}));
+    // Security-rules-compatible reads: ready pickup queue + this Rider's assigned orders only.
+    const [pickupSnap, assignedSnap] = await Promise.all([
+      db.collection("gumaniHubOrders").where("status","==","Packing").where("packetConfirmed","==",true).limit(100).get(),
+      db.collection("gumaniHubOrders").where("assignedRiderUid","==",currentUser.uid).limit(100).get()
+    ]);
+    const unique = new Map();
+    [...pickupSnap.docs, ...assignedSnap.docs].forEach(d=>unique.set(d.id,{id:d.id,...d.data()}));
+    const all = Array.from(unique.values());
     const pickupRows = all.filter(o=>["Confirmed","Packing"].includes(String(o.status||"")));
     const deliveryRows = all.filter(o=>{
       const st = String(o.status||"");
-      if(st === "Dispatched" || st === "Picked Up" || st === "Delivery Failed") return true;
+      if(st === "Dispatched" || st === "Picked Up" || st === "Out for delivery" || (st === "Delivery Failed" && o.redeliveryRequested === true)) return true;
       if(st === "Delivered" && !isOrderExpiredFromRider(o)) return true;
       return false;
     });
@@ -1784,7 +1790,7 @@ function renderRiderOrdersRows(rows){
     const st = String(o.status || "Pending");
     const isConfirmedLocked = st === "Confirmed";
     const isPackingReady = st === "Packing" && o.packetConfirmed === true;
-    const isPicked = st === "Picked Up" || st === "Dispatched";
+    const isPicked = st === "Picked Up" || st === "Dispatched" || st === "Out for delivery";
     const isDelivered = st === "Delivered";
     const isFailed = st === "Delivery Failed";
     const itemsText = (o.items||[]).map(i=>`${safe(i.name)} × ${i.qty}`).join(", ") || "Parcel";
@@ -1807,8 +1813,11 @@ function renderRiderOrdersRows(rows){
       actionHtml = `<span class="lock-pill">🔒 Awaiting Packet Confirm</span>`;
     }else if(isPicked){
       actionHtml = `<button type="button" class="btn btn-green" onclick="openRiderScanModal('${o.id}','deliver','')">Scan &amp; Sign to Deliver</button>${callBtnHtml}<button type="button" class="btn btn-red" onclick="openRiderFailDeliveryModal('${o.id}')">Delivery Failed</button>`;
+    }else if(isFailed && o.redeliveryRequested === true){
+      actionHtml = `<span class="badge b-failed">Re-delivery requested</span><button type="button" class="btn btn-green" onclick="riderStartRedelivery('${o.id}')">Start Re-delivery</button>${callBtnHtml}`;
     }else if(isFailed){
-      actionHtml = `<span class="badge b-failed">Delivery Failed</span>${callBtnHtml}`;
+      const waitMs=Math.max(0,15*60000-(Date.now()-(o.failedAt?.toDate?o.failedAt.toDate().getTime():new Date(o.failedAt||0).getTime())));
+      actionHtml = `<span class="badge b-failed">Delivery Failed</span><small>Customer retry window: ${Math.ceil(waitMs/60000)} min</small>${callBtnHtml}`;
     }else if(isDelivered){
       actionHtml = `<span class="lock-pill">🔒 Delivered</span> <span class="delivered-timer-pill">⏱ ${safe(formatRemainingHideMin(o))}</span>`;
     }
@@ -2012,16 +2021,30 @@ async function confirmRiderDeliveryFailed(orderId){
   if(!db || !currentUser || !orderId) return;
   const reason = (document.getElementById("failReasonSelect")?.value || "Customer Not Reachable").trim();
   const note = (document.getElementById("failNoteInput")?.value || "").trim();
-  await withLoading(()=> db.collection("gumaniHubOrders").doc(orderId).update({
-    status: "Delivery Failed",
-    deliveryFailed: true,
-    failureReason: reason,
-    failureNote: note,
-    failedBy: currentUser.uid,
-    failedAt: firebase.firestore.FieldValue.serverTimestamp(),
-    "statusHistory.Delivery Failed": new Date().toISOString()
-  }));
-  toast("Order marked as Delivery Failed ✓");
+  const orderRef=db.collection("gumaniHubOrders").doc(orderId);
+  const latest=await orderRef.get(); if(!latest.exists){toast("Order not found");return;}
+  const previous=latest.data()||{}; const attempts=Number(previous.deliveryFailureCount||0)+1;
+  if(attempts>=2){
+    await withLoading(()=>orderRef.update({status:"Cancelled",deliveryFailed:true,deliveryFailureCount:attempts,failureReason:reason,failureNote:note,failedBy:currentUser.uid,failedAt:firebase.firestore.FieldValue.serverTimestamp(),cancelReason:"Delivery failed twice: "+reason,cancelledByRole:"rider",cancelledAt:firebase.firestore.FieldValue.serverTimestamp(),redeliveryRequested:false,"statusHistory.Delivery Failed":new Date().toISOString(),"statusHistory.Cancelled":new Date().toISOString()}));
+    toast("Second delivery attempt failed. Order cancelled.");
+    if(window.gkStopRiderGps)window.gkStopRiderGps(orderId);
+  }else{
+    await withLoading(()=>orderRef.update({status:"Delivery Failed",deliveryFailed:true,deliveryFailureCount:1,failureReason:reason,failureNote:note,failedBy:currentUser.uid,failedAt:firebase.firestore.FieldValue.serverTimestamp(),retryAvailableAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+15*60000)),redeliveryRequested:false,"statusHistory.Delivery Failed":new Date().toISOString()}));
+    toast("Delivery failed. Customer can request re-delivery after 15 minutes.");
+  }
+  loadRiderOrders();
+}
+
+async function riderStartRedelivery(orderId){
+  if(!currentUser||!db)return;
+  const ref=db.collection("gumaniHubOrders").doc(orderId);
+  const snap=await ref.get(); if(!snap.exists)return;
+  const o=snap.data()||{};
+  if(o.failedBy!==currentUser.uid && o.assignedRiderUid!==currentUser.uid){toast("This order is not assigned to you.");return;}
+  if(o.redeliveryRequested!==true){toast("Customer has not requested re-delivery yet.");return;}
+  await ref.update({status:"Out for delivery",redeliveryRequested:false,redeliveryStartedAt:firebase.firestore.FieldValue.serverTimestamp(),"statusHistory.Out for delivery":new Date().toISOString()});
+  toast("Re-delivery started. GPS tracking is active.");
+  if(window.gkStartRiderGps) window.gkStartRiderGps(orderId);
   loadRiderOrders();
 }
 
@@ -2095,6 +2118,7 @@ async function confirmRiderScan(orderId, mode, expectedQr){
       "statusHistory.Dispatched": new Date().toISOString()
     }));
     toast("Pickup verified -> Moved to Delivery Section ✓");
+    if(window.gkStartRiderGps) window.gkStartRiderGps(orderId);
     riderQueueTab = "delivery";
     loadRiderOrders();
   }else{
@@ -2116,6 +2140,7 @@ async function confirmRiderScan(orderId, mode, expectedQr){
       "statusHistory.Delivered": new Date().toISOString()
     }));
     toast("Order Delivered & Locked ✓");
+    if(window.gkStopRiderGps) window.gkStopRiderGps(orderId);
     loadRiderOrders();
   }
 }
@@ -3801,9 +3826,39 @@ renderWorkspace();
  function addOfficeCard(){if(activePortal!=='admin'||!isAuthorizedAdmin(currentUser))return;const host=document.getElementById('adminTabBody');if(!host||$('gkOfficeGpsCard'))return;const c=document.createElement('section');c.id='gkOfficeGpsCard';c.innerHTML=`<div style="display:flex;gap:12px;align-items:center"><div style="font-size:28px">🏢</div><div><h3>Office Location & Delivery GPS</h3><p style="margin:2px 0">Office address/landmark aur GPS pin yahin set karein. Yeh location sabhi delivery routes ka starting point hogi.</p></div></div><label style="font-size:12px;font-weight:800">Office address / landmark (optional but recommended)</label><input id="gkOfficeAddressInput" placeholder="Office address, village, landmark"><button id="gkSaveOfficeGps">📍 Use This Device GPS & Save Office</button><button id="gkLoadOfficeGps" style="background:#e8f0fb;color:#174a82">Show Saved Location</button><div id="gkOfficeGpsStatus" class="gk-gps-status">Office GPS not loaded.</div><div id="gkOfficeMiniMap"></div>`;host.prepend(c);$('gkSaveOfficeGps').onclick=async()=>{try{$('gkOfficeGpsStatus').textContent='GPS permission ka intezar…';const p=await gps();await db.collection('gumaniHubSettings').doc('officeLocation').set({lat:p.lat,lng:p.lng,accuracy:p.accuracy,address:$('gkOfficeAddressInput').value.trim(),updatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedBy:currentUser.uid},{merge:true});$('gkOfficeGpsStatus').textContent=`Office location saved ✓ (${p.lat.toFixed(6)}, ${p.lng.toFixed(6)})`;showOfficeMap(p)}catch(e){$('gkOfficeGpsStatus').textContent='Save failed: '+(e.message||e)}};$('gkLoadOfficeGps').onclick=loadOffice;loadOffice()}
  async function loadOffice(){try{const d=await db.collection('gumaniHubSettings').doc('officeLocation').get();if(!d.exists){$('gkOfficeGpsStatus').textContent='Office location abhi set nahi hai.';return}const x=d.data();$('gkOfficeAddressInput').value=x.address||'';$('gkOfficeGpsStatus').textContent=`Saved office: ${x.address||'Address not added'} · ${Number(x.lat).toFixed(6)}, ${Number(x.lng).toFixed(6)}`;showOfficeMap({lat:Number(x.lat),lng:Number(x.lng)})}catch(e){$('gkOfficeGpsStatus').textContent='Could not load office location: '+e.message}}
  function showOfficeMap(p){if(!window.L)return;const el=$('gkOfficeMiniMap');if(!miniMap){miniMap=L.map(el).setView([p.lat,p.lng],16);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(miniMap)}miniMap.setView([p.lat,p.lng],16);if(officeMarker)officeMarker.setLatLng([p.lat,p.lng]);else officeMarker=L.marker([p.lat,p.lng]).addTo(miniMap).bindPopup('Gumani Kart Office');setTimeout(()=>miniMap.invalidateSize(),200)}
- function addRiderCard(){if(activePortal!=='rider'||!currentUser)return;const host=document.getElementById('portalWorkspace');if(!host||$('gkRiderGpsCard'))return;const c=document.createElement('section');c.id='gkRiderGpsCard';c.innerHTML=`<div style="display:flex;gap:12px;align-items:center"><div style="font-size:28px">🛵</div><div><h3>Live Delivery GPS</h3><p style="margin:2px 0">Delivery assign hone ke baad Order ID daalein aur GPS sharing start karein. Customer ko map par aapki location dikhegi.</p></div></div><label style="font-size:12px;font-weight:800">Active Order ID</label><input id="gkRiderActiveOrder" placeholder="Assigned order ID"><button id="gkRiderStartGps">Start Live GPS</button><button id="gkRiderStopGps" style="background:#e8f0fb;color:#174a82">Stop GPS</button><div id="gkRiderGpsStatus" class="gk-gps-status">GPS not started.</div><div id="gkRiderMiniMap"></div>`;host.prepend(c);$('gkRiderStartGps').onclick=startRider;$('gkRiderStopGps').onclick=stopRider}
- async function startRider(){if(watchId!==null)return;const orderId=$('gkRiderActiveOrder').value.trim();if(!orderId){$('gkRiderGpsStatus').textContent='Pehle assigned Order ID daalein.';return}if(!navigator.geolocation){$('gkRiderGpsStatus').textContent='GPS not available';return}watchId=navigator.geolocation.watchPosition(async p=>{const loc={lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};try{await db.collection('gumaniHubOrders').doc(orderId).set({riderLocation:loc,riderUid:currentUser.uid,riderLocationUpdatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});await db.collection('gumaniHubRiders').doc(currentUser.uid).set({liveLocation:loc,isLocationSharing:true,activeOrderId:orderId,locationUpdatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});$('gkRiderGpsStatus').textContent=`Live GPS sharing · ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)} · Customer tracking enabled.`;showRiderMap(loc)}catch(e){$('gkRiderGpsStatus').textContent='GPS save failed: '+e.message}},e=>$('gkRiderGpsStatus').textContent='GPS error: '+e.message,{enableHighAccuracy:true,maximumAge:4000,timeout:25000});$('gkRiderGpsStatus').textContent='GPS sharing started. Keep this Rider Panel open.'}
- async function stopRider(){if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;try{await db.collection('gumaniHubRiders').doc(currentUser.uid).set({isLocationSharing:false,locationStoppedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true})}catch(e){}$('gkRiderGpsStatus').textContent='Live GPS stopped.'}
+ function addRiderCard(){if(activePortal!=='rider'||!currentUser)return;const host=document.getElementById('portalWorkspace');if(!host||$('gkRiderGpsCard'))return;const c=document.createElement('section');c.id='gkRiderGpsCard';c.innerHTML=`<div style="display:flex;gap:12px;align-items:center"><div style="font-size:28px">🛵</div><div><h3>Automatic Live Delivery GPS</h3><p style="margin:2px 0">Pickup QR scan hote hi assigned order ke liye GPS automatically start hoga. Delivered/Cancelled hone tak tracking active rahegi. Android APK integration ke liye native background location bridge bhi ready hai.</p></div></div><div id="gkRiderGpsStatus" class="gk-gps-status">Waiting for an active delivery…</div><div id="gkRiderMiniMap"></div>`;host.prepend(c)}
+ async function persistRiderLocation(orderId,coords){
+   if(!currentUser||!db||!orderId)return;
+   const loc={lat:Number(coords.latitude??coords.lat),lng:Number(coords.longitude??coords.lng),accuracy:Number(coords.accuracy||0),heading:Number(coords.heading||0),speed:Number(coords.speed||0),clientTime:new Date().toISOString()};
+   if(!Number.isFinite(loc.lat)||!Number.isFinite(loc.lng))return;
+   const ref=db.collection('gumaniHubOrders').doc(orderId);
+   await ref.update({riderLocation:loc,riderUid:currentUser.uid,riderLocationUpdatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+   await db.collection('gumaniHubRiders').doc(currentUser.uid).set({liveLocation:loc,isLocationSharing:true,activeOrderId:orderId,locationUpdatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+   const st=$('gkRiderGpsStatus');if(st)st.textContent=`GPS saved ✓ Accuracy ${Math.round(loc.accuracy)}m · ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)} · Order ${orderId}`;
+   showRiderMap(loc);
+ }
+ async function startRider(orderId){
+   if(!orderId||!currentUser||!db)return;
+   window._gkActiveGpsOrderId=orderId;
+   const st=$('gkRiderGpsStatus');if(st)st.textContent='Requesting GPS permission…';
+   if(window.Capacitor?.Plugins?.BackgroundGeolocation?.start){
+     try{await window.Capacitor.Plugins.BackgroundGeolocation.start({orderId,desiredAccuracy:0, distanceFilter:10, stopOnTerminate:false, startOnBoot:true});if(st)st.textContent='Native background GPS service started. Keep location permission enabled.';return;}catch(e){console.warn('Native background GPS bridge:',e)}
+   }
+   if(!navigator.geolocation){if(st)st.textContent='GPS unavailable. Android APK native location plugin is required.';return;}
+   if(watchId!==null)navigator.geolocation.clearWatch(watchId);
+   watchId=navigator.geolocation.watchPosition(p=>persistRiderLocation(orderId,p.coords).catch(e=>{if(st)st.textContent='GPS save failed: '+(e.code||e.message)+' — check Firestore Rules/network.'}),e=>{if(st)st.textContent='GPS error: '+e.message+' (APK background permission/service required for screen-off tracking).'}, {enableHighAccuracy:true,maximumAge:3000,timeout:25000});
+   if(st)st.textContent='Live GPS started while Rider Panel is active. For screen-off tracking, connect the Android Background Geolocation plugin in the APK.';
+ }
+ async function stopRider(orderId){
+   if(watchId!==null)navigator.geolocation.clearWatch(watchId);watchId=null;
+   try{if(window.Capacitor?.Plugins?.BackgroundGeolocation?.stop)await window.Capacitor.Plugins.BackgroundGeolocation.stop({orderId});}catch(e){console.warn(e)}
+   try{await db.collection('gumaniHubRiders').doc(currentUser.uid).set({isLocationSharing:false,locationStoppedAt:firebase.firestore.FieldValue.serverTimestamp(),activeOrderId:firebase.firestore.FieldValue.delete()},{merge:true})}catch(e){console.warn('Rider GPS stop update',e)}
+   if(window._gkActiveGpsOrderId===orderId)window._gkActiveGpsOrderId=null;
+   const st=$('gkRiderGpsStatus');if(st)st.textContent='Delivery ended. Live GPS stopped.';
+ }
+ window.gkStartRiderGps=startRider;window.gkStopRiderGps=stopRider;
+ // Native Android service can call this callback for every background location update.
+ window.gkNativeLocationUpdate=function(coords){const id=window._gkActiveGpsOrderId;if(id)persistRiderLocation(id,coords).catch(e=>console.error('Native GPS save failed',e));};
  function showRiderMap(p){if(!window.L)return;const el=$('gkRiderMiniMap');if(!miniMap){miniMap=L.map(el).setView([p.lat,p.lng],16);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(miniMap)}miniMap.setView([p.lat,p.lng],16);if(riderMarker)riderMarker.setLatLng([p.lat,p.lng]);else riderMarker=L.marker([p.lat,p.lng]).addTo(miniMap).bindPopup('Your live location');setTimeout(()=>miniMap.invalidateSize(),200)}
  function refresh(){if(!currentUser||!db)return;if(activePortal==='admin'&&adminTabBodyReady())addOfficeCard();if(activePortal==='rider')addRiderCard()}
  function adminTabBodyReady(){return !!document.getElementById('adminTabBody')}
