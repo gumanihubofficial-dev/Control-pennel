@@ -844,7 +844,8 @@ const ORDER_STAGE_RANK = {
 };
 
 
-const DELIVERED_HIDE_MS = 18 * 60 * 1000; // 18 minutes (15-20 min window)
+const DELIVERED_HIDE_MS = 30 * 60 * 1000; // Rider queue: hide 30 minutes after delivery
+const ADMIN_TERMINAL_HIDE_MS = 60 * 60 * 1000; // Admin queue: hide 1 hour after delivery/cancellation
 
 
 const DEFAULT_RIDER_RATE_PER_DELIVERY = 25;
@@ -1220,6 +1221,23 @@ function isOrderExpiredFromRider(order){
   return (Date.now() - ms) >= DELIVERED_HIDE_MS;
 }
 
+function getOrderTerminalAtMs(order){
+  const raw = String(order?.status || "") === "Cancelled"
+    ? (order?.cancelledAt || order?.updatedAt)
+    : (order?.deliveredAt || order?.updatedAt);
+  if(!raw) return null;
+  if(typeof raw === "number") return raw;
+  if(typeof raw === "string"){ const t=Date.parse(raw); return Number.isNaN(t)?null:t; }
+  if(typeof raw.toMillis === "function") return raw.toMillis();
+  if(typeof raw.seconds === "number") return raw.seconds*1000;
+  return null;
+}
+function isOrderExpiredFromAdmin(order){
+  if(!["Delivered","Cancelled"].includes(String(order?.status||""))) return false;
+  const ms=getOrderTerminalAtMs(order);
+  return !!ms && (Date.now()-ms)>=ADMIN_TERMINAL_HIDE_MS;
+}
+
 function formatRemainingHideMin(order){
   const ms = getOrderDeliveredAtMs(order);
   if(!ms) return "15-20m";
@@ -1404,6 +1422,7 @@ function buildSideNavHtml(counts){
     { key:"home",       ico:"🏠", label:"Dashboard", cnt:"" },
     { key:"approvals", ico:"✅", label:"Approvals", cnt: (counts.riders||0)+(counts.sellers||0) },
     { key:"orders",    ico:"📦", label:"Pending Orders", cnt: counts.orders||0 },
+    { key:"posters",   ico:"🖼️", label:"Poster Manager", cnt:"" },
     { key:"catalog",   ico:"📦", label:"Catalog", cnt: counts.catalog||0 },
     { key:"prices",    ico:"₹",  label:"Price Manager", cnt: "" },
     { key:"payouts",   ico:"💸", label:"Rider Payouts", cnt: counts.todayDelivered ?? 0 },
@@ -1811,7 +1830,7 @@ function renderRiderOrdersRows(rows){
 function filterRiderOrdersDom(){
   const q = (document.getElementById("riderOrderSearch")?.value||"").trim().toLowerCase();
   const base = riderQueueTab === "delivery" ? (window._riderDeliveryCache||[]) : (window._riderPickupCache||[]);
-  const list = base.filter(o=>{
+  const list = base.filter(o=>!(riderQueueTab==="delivery" && isOrderExpiredFromRider(o))).filter(o=>{
     const itemsText = (o.items||[]).map(i=>i.name).join(" ");
     return !q || `${o.id} ${itemsText} ${o.customerName||""} ${o.customerPhone||""} ${o.village||""}`.toLowerCase().includes(q);
   });
@@ -2548,10 +2567,10 @@ async function loadSellerOrders(){
   if(!db){ box.innerHTML = "<p class='sub'>Firebase DB not connected.</p>"; return; }
   try{
     const snap = await db.collection("gumaniHubOrders").limit(80).get();
-    const allowed = ["Confirmed","Packing","Dispatched","Picked Up","Delivered"];
+    const allowed = ["Confirmed","Packing"];
     const rows = snap.docs
       .map(d=>({id:d.id,...d.data()}))
-      .filter(o=>allowed.includes(String(o.status||"")) && !isOrderExpiredFromRider(o));
+      .filter(o=>allowed.includes(String(o.status||"")));
     box.innerHTML = rows.length ? rows.map(o=>{
       const trk = o.trackingId || ("TRK-GK-" + o.id.slice(0,6).toUpperCase());
       const isLocked = ["Packing","Dispatched","Picked Up","Delivered"].includes(o.status);
@@ -2560,7 +2579,6 @@ async function loadSellerOrders(){
           <b>Order #${safe(o.id.slice(0,8).toUpperCase())}</b>
           <span class="badge ${o.status==='Delivered'?'b-delivered':o.status==='Packing'?'b-picked':'b-pending'}">${safe(o.status)}</span>
           ${isLocked ? `<span class="lock-pill">🔒 Locked</span>` : ""}
-          ${o.status==='Delivered' ? `<span class="delivered-timer-pill">⏱ ${safe(formatRemainingHideMin(o))}</span>` : ""}
           <small>Tracking ID: <code>${safe(trk)}</code> · COD: <b>${money(o.subtotal||0)}</b></small>
           <small>${safe(o.customerName||'')} · ${safe(o.customerPhone||'')} · ${safe(o.village||'')}</small>
           <small>Items: ${(o.items||[]).map(i=>`${safe(i.name)}x${i.qty}`).join(", ")}</small>
@@ -3198,7 +3216,7 @@ async function renderAdminPortal(box){
       <div class="card"><h3>Seller Approvals</h3>${sHtml}</div>`;
   }else if(adminTab === "orders"){
     const approvedRiders = rSnap.docs.map(d=>({id:d.id,...d.data()})).filter(r=>r.status==="Approved");
-    window._admOrdersCache = orders;
+    window._admOrdersCache = orders.filter(o=>!isOrderExpiredFromAdmin(o));
     window._admApprovedRiders = approvedRiders;
     tabBody.innerHTML = `<div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
@@ -3222,6 +3240,20 @@ async function renderAdminPortal(box){
       <div id="admOrdersRows" class="verify-list"></div>
     </div>`;
     filterAdminOrdersDom();
+  }else if(adminTab === "posters"){
+    tabBody.innerHTML = `<div class="card">
+      <div class="bar-head"><div><h2 style="margin:0">Website Poster Manager</h2><p class="sub">Upload, publish, hide or remove promotional posters.</p></div><button type="button" class="btn btn-outline" onclick="loadAdminPosters()">Refresh</button></div>
+      <div class="row-2">
+        <label class="field"><span>Poster Title</span><input id="gkPosterTitle" maxlength="90" placeholder="e.g. Grand Opening Offer"></label>
+        <label class="field"><span>Poster Image</span><input id="gkPosterFile" type="file" accept="image/*"></label>
+      </div>
+      <label class="field"><span>Optional Link (HTTPS URL)</span><input id="gkPosterLink" type="url" placeholder="https://..."></label>
+      <div id="gkPosterStatus" class="gk-upload-status" style="display:none"></div>
+      <button type="button" class="btn btn-primary" id="gkPosterUploadBtn" onclick="uploadAdminPoster()">＋ Upload Poster</button>
+      <h3 style="margin-top:22px">Saved Posters</h3>
+      <div id="gkPosterList"><p class="sub">Loading posters…</p></div>
+    </div>`;
+    loadAdminPosters();
   }else if(adminTab === "catalog"){
     const liveProds = pSnap.docs.map(d=>({id:d.id,...d.data()}));
     const merged = getMergedCatalog(liveProds);
@@ -3404,6 +3436,50 @@ async function renderAdminPortal(box){
 }
 
 
+async function loadAdminPosters(){
+  const box=document.getElementById("gkPosterList");
+  if(!box||!db)return;
+  try{
+    const snap=await db.collection("gumaniHubPosters").orderBy("createdAt","desc").get();
+    const posters=snap.docs.map(d=>({id:d.id,...d.data()}));
+    box.innerHTML=posters.length?posters.map(p=>`<div class="list-item" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <img src="${safe(p.imageUrl||"")}" alt="" style="width:104px;height:78px;object-fit:cover;border-radius:10px;background:#eef2f7">
+      <div style="flex:1;min-width:140px"><b>${safe(p.title||"Untitled Poster")}</b><small>${p.active?"PUBLISHED":"HIDDEN"} · ${safe(p.createdAt?.toDate?p.createdAt.toDate().toLocaleString():"")}</small></div>
+      <div class="actions-inline">
+        <button type="button" class="btn ${p.active?"btn-outline":"btn-green"}" onclick="toggleAdminPoster('${p.id}',${!p.active})">${p.active?"Turn OFF":"Turn ON"}</button>
+        <button type="button" class="btn btn-red" onclick="deleteAdminPoster('${p.id}')">Delete</button>
+      </div></div>`).join(""):"<p class='sub'>No posters uploaded yet.</p>";
+  }catch(e){box.innerHTML=`<p class="sub" style="color:#b91c1c">Poster list error: ${safe(e.message||e)}</p>`;}
+}
+async function uploadAdminPoster(){
+  if(!isAuthorizedAdmin(currentUser)||!db)return;
+  const file=document.getElementById("gkPosterFile")?.files?.[0];
+  const title=(document.getElementById("gkPosterTitle")?.value||"").trim();
+  const link=(document.getElementById("gkPosterLink")?.value||"").trim();
+  const btn=document.getElementById("gkPosterUploadBtn"),status=document.getElementById("gkPosterStatus");
+  if(!file){alert("Select a poster image first.");return;}
+  if(link&&!/^https:\/\//i.test(link)){alert("Poster link must start with https://");return;}
+  btn.disabled=true;status.style.display="block";status.textContent="Uploading poster…";
+  try{
+    const ref=db.collection("gumaniHubPosters").doc();
+    const uploaded=await uploadToCloudinary(file,`gumani-kart/posters/${ref.id}`,msg=>status.textContent=msg);
+    await ref.set({title:title||"Gumani Kart Poster",imageUrl:uploaded.url,image:uploaded.url,cloudinaryPublicId:uploaded.publicId,linkUrl:link,active:true,createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp(),createdBy:currentUser.uid});
+    document.getElementById("gkPosterTitle").value="";document.getElementById("gkPosterLink").value="";document.getElementById("gkPosterFile").value="";
+    status.textContent="Poster uploaded and turned ON.";await loadAdminPosters();
+  }catch(e){status.textContent="Upload failed: "+(e.message||e);console.error(e);}
+  finally{btn.disabled=false;}
+}
+async function toggleAdminPoster(id,active){
+  if(!isAuthorizedAdmin(currentUser))return;
+  try{await db.collection("gumaniHubPosters").doc(id).update({active:Boolean(active),updatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedBy:currentUser.uid});await loadAdminPosters();}
+  catch(e){alert("Could not update poster: "+(e.message||e));}
+}
+async function deleteAdminPoster(id){
+  if(!isAuthorizedAdmin(currentUser)||!confirm("Delete this poster record?"))return;
+  try{await db.collection("gumaniHubPosters").doc(id).delete();await loadAdminPosters();}
+  catch(e){alert("Could not delete poster: "+(e.message||e));}
+}
+
 function exportOrdersJson(){
   const data = JSON.stringify(window._admOrdersCache || [], null, 2);
   const blob = new Blob([data], {type:"application/json"});
@@ -3469,6 +3545,7 @@ function filterAdminOrdersDom(){
   const st = document.getElementById("admOrderStatusFilter")?.value||"";
   const approvedRiders = window._admApprovedRiders || [];
   const rows = (window._admOrdersCache||[]).filter(o=>{
+    if(isOrderExpiredFromAdmin(o)) return false;
     const itemsText = (o.items||[]).map(i=>i.name||"").join(" ");
     const mQ = !q || `${o.id} ${o.customerName||""} ${o.customerPhone||""} ${o.village||""} ${itemsText}`.toLowerCase().includes(q);
     const mS = !st || (o.status||"Pending") === st;
@@ -3691,6 +3768,12 @@ async function updateTicketStatus(id, status){
 document.addEventListener("keydown", e => { if (e.key === "Escape") toggleSideDrawer(false); });
 
 initFirebase();
+if(!window._gkQueueExpiryWatcher){
+  window._gkQueueExpiryWatcher=setInterval(()=>{
+    if(activePortal==="admin" && adminTab==="orders" && document.getElementById("admOrdersRows")) filterAdminOrdersDom();
+    if(activePortal==="rider" && riderTab==="orders" && document.getElementById("riderOrdersList")) filterRiderOrdersDom();
+  },15000);
+}
 setInterval(()=>{
   if(activePortal==='rider'){
     if(riderTab==='payout') renderWorkspace();
@@ -3795,7 +3878,6 @@ async function loadRestaurantOptions(){
  const sel=document.getElementById('gkRestaurantPick');if(sel)sel.innerHTML=allRestaurants.map(r=>`<option value="${esc(r.id)}">${esc(r.name)} · ${esc(r.place)}</option>`).join('');
 }
 async function renderRestaurantAdminList(){const box=document.getElementById('gkRestaurantList');if(!box||!window.db)return;try{const snap=await db.collection('gumaniHubRestaurants').get();const map={};snap.forEach(d=>map[d.id]={...d.data(),id:d.id});const rows=[...RESTAURANTS];Object.values(map).forEach(r=>{const i=rows.findIndex(x=>x.id===r.id);if(i>=0)rows[i]={...rows[i],...r};else rows.push(r)});allRestaurants=rows;box.innerHTML=rows.map(r=>`<div style="border:1px solid #ddd;border-radius:12px;padding:8px"><img src="${esc(r.imageUrl||r.image||'')}" style="width:100%;height:86px;object-fit:cover;border-radius:8px" onerror="this.style.display='none'"><b>${esc(r.name)}</b><small style="display:block;color:#777">${esc(r.place)}</small><small>${r.imageUrl||r.image?'Photo saved':'Photo pending'}</small></div>`).join('');await loadRestaurantOptions()}catch(e){console.warn('Restaurant list',e)}}
-/* Restaurant photos uploaded here are saved to gumaniHubRestaurants and stream to the customer storefront. */
 async function saveRestaurant(){const id=document.getElementById('gkRestaurantPick')?.value,r=allRestaurants.find(x=>x.id===id),file=document.getElementById('gkRestaurantPhoto')?.files?.[0],btn=document.getElementById('gkRestaurantSave'),status=document.getElementById('gkRestaurantStatus');if(!r||!file){if(status){status.style.display='block';status.textContent='Restaurant चुनें और उसकी फोटो अपलोड करें।'}return}if((typeof db==='undefined'||!db||typeof currentUser==='undefined'||!currentUser?.uid)){alert('Admin login उपलब्ध नहीं है।');return}btn.disabled=true;btn.textContent='Uploading…';status.style.display='block';status.textContent='Cloudinary पर फोटो अपलोड हो रही है…';try{const uploaded=await uploadToCloudinary(file,`gumani-kart/restaurants/${r.id}`,msg=>status.textContent=msg);await db.collection('gumaniHubRestaurants').doc(r.id).set({restaurantId:r.id,name:r.name,place:r.place,imageUrl:uploaded.url,image:uploaded.url,imageId:uploaded.publicId,cloudinaryAssetId:uploaded.assetId,active:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedBy:currentUser.uid},{merge:true});status.textContent=`Saved: ${r.name} · ${r.place}`;document.getElementById('gkRestaurantPhoto').value='';renderRestaurantAdminList()}catch(e){status.textContent=`Upload failed: ${e.message||e.code||e}`}finally{btn.disabled=false;btn.textContent='Save Restaurant Photo'}}
 async function addNewRestaurant(){const name=(document.getElementById('gkNewRestaurantName')?.value||'').trim(),place=(document.getElementById('gkNewRestaurantPlace')?.value||'').trim(),file=document.getElementById('gkNewRestaurantPhoto')?.files?.[0],btn=document.getElementById('gkAddRestaurant'),status=document.getElementById('gkRestaurantStatus');if(!name||!place||!file){status.style.display='block';status.textContent='नया Restaurant जोड़ने के लिए नाम, जगह और फोटो तीनों भरें।';return}if(!db||!currentUser?.uid){alert('Admin login उपलब्ध नहीं है।');return}btn.disabled=true;try{status.style.display='block';status.textContent='Restaurant फोटो Cloudinary पर अपलोड हो रही है…';const id=makeRestaurantId(name);const uploaded=await uploadToCloudinary(file,`gumani-kart/restaurants/${id}`,msg=>status.textContent=msg);await db.collection('gumaniHubRestaurants').doc(id).set({restaurantId:id,name,place,imageUrl:uploaded.url,image:uploaded.url,imageId:uploaded.publicId,cloudinaryAssetId:uploaded.assetId,active:true,createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp(),createdBy:currentUser.uid,updatedBy:currentUser.uid},{merge:true});document.getElementById('gkNewRestaurantName').value='';document.getElementById('gkNewRestaurantPlace').value='';document.getElementById('gkNewRestaurantPhoto').value='';status.textContent=`नया Restaurant सेव हो गया: ${name} · ${place}`;await renderRestaurantAdminList()}catch(e){status.textContent='Add failed: '+(e.message||e)}finally{btn.disabled=false}}
 function addProductRestaurantSelector(){const cat=document.getElementById('apCat');if(!cat||document.getElementById('gkFoodRestaurant'))return;const label=document.createElement('label');label.className='field';label.id='gkFoodRestaurantWrap';label.innerHTML=`<span>Food Item किस Restaurant का है? (Grocery के लिए खाली छोड़ें)</span><select id="gkFoodRestaurant"><option value="">— Grocery / सामान्य Product —</option>${allRestaurants.map(r=>`<option value="${r.id}">${r.name} · ${r.place}</option>`).join('')}</select>`;cat.closest('label')?.after(label);document.getElementById('gkFoodRestaurant').addEventListener('change',e=>{if(e.target.value){cat.value='Restaurant Food';}})}
