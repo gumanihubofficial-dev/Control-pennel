@@ -628,7 +628,9 @@ body.in-panel .container{
 
 
 /* v22 loading experience + dashboard polish */
-.gk-loader-overlay{z-index:1200;backdrop-filter:blur(5px);background:rgba(241,246,252,.72)!important}
+.gk-loader-overlay{display:none!important;position:fixed!important;inset:0!important;z-index:1200!important;align-items:center!important;justify-content:center!important;pointer-events:none!important;backdrop-filter:blur(5px);background:rgba(241,246,252,.72)!important}
+.gk-loader-overlay.show{display:flex!important}
+#gkPre.out{pointer-events:none!important}
 .gk-loader-overlay.show{display:flex!important}
 
 .gk-spinner-ring{width:38px!important;height:38px!important;border-width:3.5px!important}
@@ -1392,137 +1394,121 @@ function firebaseAuthErrorMessage(e){
   return messages[code] || ("Google Login असफल (" + code + "): " + (e?.message || "Unknown Firebase error"));
 }
 
+let _gkPersistenceReady = Promise.resolve();
+let _gkLoginInProgress = false;
 function initFirebase(){
-  if(!window.firebase){
-    console.error("Firebase SDK load failed: window.firebase is unavailable.");
-    toast("Firebase SDK लोड नहीं हुआ। इंटरनेट/CDN जाँचें।");
+  window._gkFirebaseInitState = "starting";
+  if(!window.firebase || !firebase.auth || !firebase.firestore){
+    window._gkFirebaseInitState = "sdk-missing";
+    console.error("Firebase SDK did not load. Check network/CDN access.");
+    const btn=document.getElementById("authActionBtn");
+    if(btn){btn.disabled=false;btn.textContent="Firebase unavailable — Retry";}
+    toast("Firebase SDK लोड नहीं हुआ। इंटरनेट/CDN जाँचें और पेज refresh करें।");
     return;
   }
   try{
     if(!firebase.apps.length) firebase.initializeApp(firebaseConfig);
     auth = firebase.auth();
     db = firebase.firestore();
-    window.db = db; // restaurant manager reads window.db
+    window.db = db;
     if(firebase.storage) storage = firebase.storage();
-    auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(e=>{
-      console.warn("Firebase auth persistence could not be set:", e.code || e.message);
-    });
+    _gkPersistenceReady = auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
+      .catch(e=>{console.warn("Auth persistence setup:",e.code||e.message);});
+    window._gkFirebaseInitState = "ready";
     auth.getRedirectResult().then(result=>{
       if(result && result.user){
-        console.info("Google redirect sign-in completed:", result.user.email);
-        toast("Google Login सफल: " + (result.user.email || ""));
+        console.info("Google redirect sign-in completed:",result.user.email);
+        toast("Google Login सफल: "+(result.user.email||""));
       }
     }).catch(e=>{
-      console.error("Google redirect result error:", e.code || e.message, e);
+      console.error("Google redirect result error:",e);
       toast(firebaseAuthErrorMessage(e));
     });
-    auth.onAuthStateChanged(async u=>{ window._gkAuthSeen=true;
-      currentUser = u;
-      if(GK_FIXED_PORTAL) activePortal = GK_FIXED_PORTAL;
-      const pill = document.getElementById("userPill");
-      const authBtn = document.getElementById("authActionBtn");
-      const outBtn = document.getElementById("signOutBtn");
+    auth.onAuthStateChanged(async u=>{
+      window._gkAuthSeen=true;
+      currentUser=u;
+      if(GK_FIXED_PORTAL) activePortal=GK_FIXED_PORTAL;
+      const pill=document.getElementById("userPill");
+      const authBtn=document.getElementById("authActionBtn");
+      const outBtn=document.getElementById("signOutBtn");
       if(u){
-        if(pill) pill.textContent = u.email || "Signed in";
-        if(authBtn) authBtn.style.display = "none";
-        if(outBtn) outBtn.style.display = "inline-block";
-        try{
-          await loadRoleProfiles();
-        }catch(e){
-          console.error("Role profile read failed:", e.code || e.message, e);
-          if(e.code === "permission-denied"){
-            toast("Google Login सफल है, लेकिन Firestore Rules ने Rider/Seller profile पढ़ने से रोका है।");
-          }
-        }
-        if(activePortal === "admin" && !isAuthorizedAdmin(u) && !adminImpersonateRole){
-          enteredPortal = null;
-          document.body.classList.remove("in-panel");
-          toast("इस Gmail को Admin अनुमति नहीं है। Rider/Seller Login के लिए संबंधित पैनल चुनें।");
-        }else{
-          enteredPortal = activePortal;
-          document.body.classList.add("in-panel");
-        }
+        if(pill) pill.textContent=u.email||"Signed in";
+        if(authBtn) authBtn.style.display="none";
+        if(outBtn) outBtn.style.display="inline-block";
+        try{await loadRoleProfiles();}
+        catch(e){console.error("Role profile read failed:",e);if(e.code==="permission-denied")toast("Login सफल है, लेकिन Firestore Rules ने profile पढ़ने से रोका है।");}
+        if(activePortal==="admin"&&!isAuthorizedAdmin(u)&&!adminImpersonateRole){
+          enteredPortal=null;document.body.classList.remove("in-panel");
+          toast("इस Gmail को Admin अनुमति नहीं है।");
+        }else{enteredPortal=activePortal;document.body.classList.add("in-panel");}
       }else{
-        enteredPortal = null;
-        document.body.classList.remove("in-panel");
-        myRiderProfile = null;
-        mySellerProfile = null;
-        if(pill) pill.textContent = "Not signed in";
-        if(authBtn) authBtn.style.display = "inline-block";
-        if(outBtn) outBtn.style.display = "none";
+        enteredPortal=null;document.body.classList.remove("in-panel");
+        myRiderProfile=null;mySellerProfile=null;
+        if(pill) pill.textContent="Not signed in";
+        if(authBtn){authBtn.style.display="inline-flex";authBtn.disabled=false;authBtn.textContent="Gmail Sign in";}
+        if(outBtn) outBtn.style.display="none";
       }
-      renderWorkspace(); window._gkReady=true;
-    }, e=>{
-      window._gkReady=true; console.error("Firebase auth state listener error:", e.code || e.message, e);
+      renderWorkspace();window._gkReady=true;
+    },e=>{
+      window._gkReady=true;console.error("Auth state listener error:",e);
       toast(firebaseAuthErrorMessage(e));
     });
   }catch(e){
-    console.error("Firebase initialization failed:", e.code || e.message, e);
-    toast("Firebase शुरू नहीं हुआ: " + (e.message || e.code));
+    window._gkFirebaseInitState="error";
+    console.error("Firebase initialization failed:",e);
+    toast("Firebase शुरू नहीं हुआ: "+(e.message||e.code||"Unknown error"));
   }
 }
 
 async function googleLogin(){
+  const btn=document.getElementById("authActionBtn");
+  if(_gkLoginInProgress)return;
   if(!auth){
-    toast("Firebase SDK अभी तैयार नहीं है। इंटरनेट जाँचकर पेज refresh करें।");
+    toast("Firebase अभी तैयार नहीं है। पेज refresh करें; Firebase SDK/CDN जाँचें।");
+    if(btn){btn.disabled=false;btn.textContent="Gmail Sign in";}
     return;
   }
-  const btn = document.getElementById("authActionBtn");
-  if(btn){ btn.disabled = true; btn.textContent = "Connecting to Google…"; }
-  const provider = new firebase.auth.GoogleAuthProvider();
+  _gkLoginInProgress=true;
+  if(btn){btn.disabled=true;btn.textContent="Opening Google…";}
+  const provider=new firebase.auth.GoogleAuthProvider();
   provider.setCustomParameters({prompt:"select_account"});
   try{
-    // Wait until Firebase persistence is ready before opening the Google flow.
-    await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
-    const result = await auth.signInWithPopup(provider);
-    if(!result || !result.user) throw new Error("Google ने account चुना, लेकिन Firebase user result नहीं मिला।");
-    currentUser = result.user;
-    console.info("Google sign-in completed:", result.user.email, result.user.uid);
-    toast("Google Login सफल: " + (result.user.email || ""));
-    // Update the visible interface immediately; profile loading must not block login UI.
-    const pill = document.getElementById("userPill");
-    const outBtn = document.getElementById("signOutBtn");
-    if(pill) pill.textContent = result.user.email || "Signed in";
-    if(outBtn) outBtn.style.display = "inline-block";
-    if(btn) btn.style.display = "none";
-    if(activePortal === "admin" && !isAuthorizedAdmin(result.user) && !adminImpersonateRole){
-      enteredPortal = null;
-      document.body.classList.remove("in-panel");
-      toast("यह Gmail Admin के लिए अधिकृत नहीं है।");
-    }else{
-      enteredPortal = activePortal;
-      document.body.classList.add("in-panel");
-    }
+    // IMPORTANT: start popup immediately in the click handler. Awaiting persistence first
+    // loses the browser's user-gesture and can make the popup silently fail/be blocked.
+    const popupPromise=auth.signInWithPopup(provider);
+    const result=await popupPromise;
+    if(!result||!result.user)throw new Error("Google ने Firebase user result नहीं दिया।");
+    currentUser=result.user;
+    console.info("Google sign-in completed:",result.user.email,result.user.uid);
+    toast("Google Login सफल: "+(result.user.email||""));
+    const pill=document.getElementById("userPill"),outBtn=document.getElementById("signOutBtn");
+    if(pill)pill.textContent=result.user.email||"Signed in";
+    if(outBtn)outBtn.style.display="inline-block";
+    if(btn)btn.style.display="none";
+    if(activePortal==="admin"&&!isAuthorizedAdmin(result.user)&&!adminImpersonateRole){
+      enteredPortal=null;document.body.classList.remove("in-panel");toast("यह Gmail Admin के लिए अधिकृत नहीं है।");
+    }else{enteredPortal=activePortal;document.body.classList.add("in-panel");}
     renderWorkspace();
-    try{
-      await loadRoleProfiles();
-      renderWorkspace();
-    }catch(profileError){
-      console.error("Profile loading after Google sign-in failed:", profileError.code || profileError.message, profileError);
-      toast("Google Login हो गया, लेकिन profile data load नहीं हुआ: " + (profileError.code || profileError.message || "Unknown error"));
-    }
+    try{await loadRoleProfiles();renderWorkspace();}
+    catch(profileError){console.error("Profile loading failed:",profileError);toast("Google Login हो गया, लेकिन profile load नहीं हुआ: "+(profileError.code||profileError.message||"Unknown error"));}
   }catch(e){
-    console.error("Google sign-in error:", e.code || e.message, e);
-    const code = String(e.code || "");
-    if(code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment"){
+    console.error("Google sign-in error:",e);
+    const code=String(e?.code||"");
+    if(code==="auth/popup-blocked"||code==="auth/operation-not-supported-in-this-environment"||code==="auth/web-storage-unsupported"){
       try{
-        toast("Popup उपलब्ध नहीं है। अब Google Login redirect से खुलेगा…");
+        toast("Popup उपलब्ध नहीं है। Redirect Login शुरू हो रहा है…");
+        await _gkPersistenceReady;
         await auth.signInWithRedirect(provider);
         return;
-      }catch(redirectError){
-        console.error("Google redirect sign-in failed:", redirectError.code || redirectError.message, redirectError);
-        toast(firebaseAuthErrorMessage(redirectError));
-      }
-    }else{
-      toast(firebaseAuthErrorMessage(e));
-    }
+      }catch(re){console.error("Redirect login failed:",re);toast(firebaseAuthErrorMessage(re));}
+    }else{toast(firebaseAuthErrorMessage(e));}
   }finally{
-    if(btn && auth && !auth.currentUser){
-      btn.disabled = false;
-      btn.textContent = "Gmail Sign in";
-    }
+    _gkLoginInProgress=false;
+    if(btn&&auth&&!auth.currentUser){btn.disabled=false;btn.style.display="inline-flex";btn.textContent="Gmail Sign in";}
   }
 }
+
+function openAuthForCurrentPortal(){googleLogin();}
 
 function signOutHub(){ adminImpersonateRole = null; adminImpersonateTarget = null; if(window._sellerOrdersUnsub){ window._sellerOrdersUnsub(); window._sellerOrdersUnsub = null; } if(auth) auth.signOut().then(()=>toast("Logged out")); }
 function openAuthForCurrentPortal(){ googleLogin(); }
@@ -4100,6 +4086,11 @@ async function updateTicketStatus(id, status){
 document.addEventListener("keydown", e => { if (e.key === "Escape") toggleSideDrawer(false); });
 
 initFirebase();
+// Keep the sign-in control responsive even if inline handlers are altered by a browser/webview.
+document.addEventListener("click",function(ev){
+  const target=ev.target&&ev.target.closest?ev.target.closest("#authActionBtn"):null;
+  if(target){ev.preventDefault();openAuthForCurrentPortal();}
+},true);
 if(!window._gkQueueExpiryWatcher){
   window._gkQueueExpiryWatcher=setInterval(()=>{
     if(activePortal==="admin" && adminTab==="orders" && document.getElementById("admOrdersRows")) filterAdminOrdersDom();
