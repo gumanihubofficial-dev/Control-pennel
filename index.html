@@ -1415,7 +1415,8 @@ function initFirebase(){
     _gkPersistenceReady = auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
       .catch(e=>{console.warn("Auth persistence setup:",e.code||e.message);});
     window._gkFirebaseInitState = "ready";
-    auth.getRedirectResult().then(result=>{
+    // Redirect result को persistence initialize होने के बाद ही पढ़ें।
+    _gkPersistenceReady.then(()=>auth.getRedirectResult()).then(result=>{
       if(result && result.user){
         console.info("Google redirect sign-in completed:",result.user.email);
         toast("Google Login सफल: "+(result.user.email||""));
@@ -1468,16 +1469,26 @@ async function googleLogin(){
     if(btn){btn.disabled=false;btn.textContent="Gmail Sign in";}
     return;
   }
+
   _gkLoginInProgress=true;
-  if(btn){btn.disabled=true;btn.textContent="Opening Google…";}
+  if(btn){btn.disabled=true;btn.textContent="Connecting to Google…";}
   const provider=new firebase.auth.GoogleAuthProvider();
   provider.setCustomParameters({prompt:"select_account"});
+
+  // Android/mobile Chrome पर popup बंद होने की समस्या से बचने के लिए redirect login।
+  const isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||"");
+
   try{
-    // IMPORTANT: start popup immediately in the click handler. Awaiting persistence first
-    // loses the browser's user-gesture and can make the popup silently fail/be blocked.
-    const popupPromise=auth.signInWithPopup(provider);
-    const result=await popupPromise;
+    await _gkPersistenceReady;
+    if(isMobile){
+      if(btn)btn.textContent="Opening Google sign-in…";
+      await auth.signInWithRedirect(provider);
+      return;
+    }
+
+    const result=await auth.signInWithPopup(provider);
     if(!result||!result.user)throw new Error("Google ने Firebase user result नहीं दिया।");
+
     currentUser=result.user;
     console.info("Google sign-in completed:",result.user.email,result.user.uid);
     toast("Google Login सफल: "+(result.user.email||""));
@@ -1485,29 +1496,33 @@ async function googleLogin(){
     if(pill)pill.textContent=result.user.email||"Signed in";
     if(outBtn)outBtn.style.display="inline-block";
     if(btn)btn.style.display="none";
+
     if(activePortal==="admin"&&!isAuthorizedAdmin(result.user)&&!adminImpersonateRole){
-      enteredPortal=null;document.body.classList.remove("in-panel");toast("यह Gmail Admin के लिए अधिकृत नहीं है।");
-    }else{enteredPortal=activePortal;document.body.classList.add("in-panel");}
+      enteredPortal=null;
+      document.body.classList.remove("in-panel");
+      toast("यह Gmail Admin के लिए अधिकृत नहीं है।");
+    }else{
+      enteredPortal=activePortal;
+      document.body.classList.add("in-panel");
+    }
     renderWorkspace();
     try{await loadRoleProfiles();renderWorkspace();}
-    catch(profileError){console.error("Profile loading failed:",profileError);toast("Google Login हो गया, लेकिन profile load नहीं हुआ: "+(profileError.code||profileError.message||"Unknown error"));}
+    catch(profileError){
+      console.error("Profile loading failed:",profileError);
+      toast("Google Login हो गया, लेकिन profile load नहीं हुआ: "+(profileError.code||profileError.message||"Unknown error"));
+    }
   }catch(e){
     console.error("Google sign-in error:",e);
-    const code=String(e?.code||"");
-    if(code==="auth/popup-blocked"||code==="auth/operation-not-supported-in-this-environment"||code==="auth/web-storage-unsupported"){
-      try{
-        toast("Popup उपलब्ध नहीं है। Redirect Login शुरू हो रहा है…");
-        await _gkPersistenceReady;
-        await auth.signInWithRedirect(provider);
-        return;
-      }catch(re){console.error("Redirect login failed:",re);toast(firebaseAuthErrorMessage(re));}
-    }else{toast(firebaseAuthErrorMessage(e));}
+    toast(firebaseAuthErrorMessage(e));
   }finally{
     _gkLoginInProgress=false;
-    if(btn&&auth&&!auth.currentUser){btn.disabled=false;btn.style.display="inline-flex";btn.textContent="Gmail Sign in";}
+    if(btn&&auth&&!auth.currentUser){
+      btn.disabled=false;
+      btn.style.display="inline-flex";
+      btn.textContent="Gmail Sign in";
+    }
   }
 }
-
 function openAuthForCurrentPortal(){googleLogin();}
 
 function signOutHub(){ adminImpersonateRole = null; adminImpersonateTarget = null; if(window._sellerOrdersUnsub){ window._sellerOrdersUnsub(); window._sellerOrdersUnsub = null; } if(auth) auth.signOut().then(()=>toast("Logged out")); }
