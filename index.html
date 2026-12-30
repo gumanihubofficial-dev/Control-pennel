@@ -1463,7 +1463,7 @@ async function googleLogin(){
   const provider = new firebase.auth.GoogleAuthProvider();
   provider.setCustomParameters({prompt:"select_account"});
   try{
-    await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+    // popup must open straight from the click; persistence is already set in initFirebase
     await auth.signInWithPopup(provider);
     toast("Google Login सफल हुआ।");
   }catch(e){
