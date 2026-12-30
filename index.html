@@ -1375,7 +1375,8 @@ function safe(v){ return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"
 function gkOrderItemLabel(i){ i=i||{}; return `${safe(i.name||'Item')} × ${Number(i.qty||1)}${i.selectedSize?` · Size ${safe(i.selectedSize)}`:''}${i.selectedColor?` · ${safe(i.selectedColor)}`:''}`; }
 function isAuthorizedAdmin(user){
   if(!user || !user.email) return false;
-  return String(user.email).toLowerCase().trim() === "gumanihub.official@gmail.com";
+  const email = String(user.email).toLowerCase().trim();
+  return ADMIN_EMAILS.map(e => String(e).toLowerCase().trim()).includes(email);
 }
 
 function firebaseAuthErrorMessage(e){
@@ -1419,7 +1420,7 @@ function initFirebase(){
     _gkPersistenceReady.then(()=>auth.getRedirectResult()).then(result=>{
       if(result && result.user){
         console.info("Google redirect sign-in completed:",result.user.email);
-        toast("Google Login सफल: "+(result.user.email||""));
+        const nw=document.getElementById("gkCustomNoticeWrap");if(nw)nw.style.display="none";hideLoader();toast("Google Login सफल: "+(result.user.email||""));
       }
     }).catch(e=>{
       console.error("Google redirect result error:",e);
@@ -1491,7 +1492,7 @@ async function googleLogin(){
 
     currentUser=result.user;
     console.info("Google sign-in completed:",result.user.email,result.user.uid);
-    toast("Google Login सफल: "+(result.user.email||""));
+    const nw=document.getElementById("gkCustomNoticeWrap");if(nw)nw.style.display="none";hideLoader();toast("Google Login सफल: "+(result.user.email||""));
     const pill=document.getElementById("userPill"),outBtn=document.getElementById("signOutBtn");
     if(pill)pill.textContent=result.user.email||"Signed in";
     if(outBtn)outBtn.style.display="inline-block";
@@ -1523,10 +1524,8 @@ async function googleLogin(){
     }
   }
 }
-function openAuthForCurrentPortal(){googleLogin();}
 
 function signOutHub(){ adminImpersonateRole = null; adminImpersonateTarget = null; if(window._sellerOrdersUnsub){ window._sellerOrdersUnsub(); window._sellerOrdersUnsub = null; } if(auth) auth.signOut().then(()=>toast("Logged out")); }
-function openAuthForCurrentPortal(){ googleLogin(); }
 function goPortalPicker(){ window.scrollTo({top:0,behavior:"smooth"}); }
 
 function selectPortal(p){
@@ -2459,6 +2458,7 @@ async function renderSellerPortal(box){
     return;
   }
   if(sellerTab === "ledger"){
+    const effSeller = getEffectiveSellerProfile();
     const [oSnap, sSnap] = await Promise.all([
       safeGetDocs("gumaniHubOrders"),
       safeGetDocs("gumaniHubSellerSettlements")
@@ -2466,7 +2466,7 @@ async function renderSellerPortal(box){
     const orders = oSnap.docs.map(d=>({id:d.id,...d.data()}));
     const settlements = sSnap.docs.map(d=>({id:d.id,...d.data()}));
     const myLedgers = computeSellerDailyLedgers(orders, [mySellerProfile], settlements)
-      .filter(g=> g.sellerKey === currentUser.uid || g.sellerKey === "gumani-grocery");
+      .filter(g=> g.sellerKey === (effSeller?.uid || currentUser.uid) || g.sellerKey === "gumani-grocery");
     const todayKey = getOrderDayKey({ createdAt: new Date() });
     const todayTotal = myLedgers.filter(g=>g.dayKey===todayKey).reduce((s,g)=>s+g.grossAmount,0);
     const totalPaid = myLedgers.reduce((s,g)=>s+g.alreadyPaid,0);
@@ -4102,10 +4102,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") toggleSideDr
 
 initFirebase();
 // Keep the sign-in control responsive even if inline handlers are altered by a browser/webview.
-document.addEventListener("click",function(ev){
-  const target=ev.target&&ev.target.closest?ev.target.closest("#authActionBtn"):null;
-  if(target){ev.preventDefault();openAuthForCurrentPortal();}
-},true);
+
 if(!window._gkQueueExpiryWatcher){
   window._gkQueueExpiryWatcher=setInterval(()=>{
     if(activePortal==="admin" && adminTab==="orders" && document.getElementById("admOrdersRows")) filterAdminOrdersDom();
