@@ -630,7 +630,7 @@ body.in-panel .container{
 /* v22 loading experience + dashboard polish */
 .gk-loader-overlay{z-index:1200;backdrop-filter:blur(5px);background:rgba(241,246,252,.72)!important}
 .gk-loader-overlay.show{display:flex!important}
-.gk-loader-overlay:after{content:"Gumani Kart is loading…";position:absolute;top:calc(50% + 42px);font:800 13px Manrope,Arial,sans-serif;color:#0f2744;letter-spacing:.2px}
+
 .gk-spinner-ring{width:38px!important;height:38px!important;border-width:3.5px!important}
 #adminTabBody>.card:first-child{margin-top:4px}
 #adminTabBody .stats-grid{margin-top:14px}
@@ -788,8 +788,8 @@ html body .gk-anim-mark{background:#ffb21e!important;border-radius:50%!important
 </style>
 <div id="gkPre" role="status"><svg viewBox="0 0 120 120" aria-hidden="true"><path pathLength="1" d="M14 30h13l13 48h46l12-36H34"/><path pathLength="1" d="M68 52c-4-5-19-5-19 9s15 14 19 7v-7H60"/><path pathLength="1" d="M75 50v22M89 50 76 62l14 10"/><circle pathLength="1" cx="47" cy="93" r="7"/><circle pathLength="1" cx="81" cy="93" r="7"/></svg><b>Gumani kart</b><small>आपका डेटा लोड हो रहा है…</small></div>
 <script>(function(){var t=Date.now(),loaded=false;addEventListener('load',function(){loaded=true});
-var i=setInterval(function(){var age=Date.now()-t,ok=false;try{ok=loaded&&window._gkAuthSeen&&_gkBusyDepth===0&&(!currentUser||!!document.querySelector('#adminTabBody>*,.stats-grid,#riderOrdersList,#sellerOrdersBox'))}catch(e){}
-if((ok&&age>1600)||age>9000){clearInterval(i);document.getElementById('gkPre').classList.add('out')}},150)})();</script>
+var i=setInterval(function(){var ok=false;try{ok=loaded&&window._gkReady&&!window._gkRendering&&_gkBusyDepth===0}catch(e){}
+if(ok||Date.now()-t>15000){clearInterval(i);document.getElementById('gkPre').classList.add('out')}},100)})();</script>
 
 <header class="topbar">
   <div class="brand">
@@ -1407,11 +1407,14 @@ function initFirebase(){
     auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(e=>{
       console.warn("Firebase auth persistence could not be set:", e.code || e.message);
     });
-    auth.getRedirectResult().catch(e=>{
-      console.warn("Previous redirect flow was not completed:", e.code || e.message);
-      if(!String(e.message||"").toLowerCase().includes("missing initial state")){
-        toast(firebaseAuthErrorMessage(e));
+    auth.getRedirectResult().then(result=>{
+      if(result && result.user){
+        console.info("Google redirect sign-in completed:", result.user.email);
+        toast("Google Login सफल: " + (result.user.email || ""));
       }
+    }).catch(e=>{
+      console.error("Google redirect result error:", e.code || e.message, e);
+      toast(firebaseAuthErrorMessage(e));
     });
     auth.onAuthStateChanged(async u=>{ window._gkAuthSeen=true;
       currentUser = u;
@@ -1448,9 +1451,9 @@ function initFirebase(){
         if(authBtn) authBtn.style.display = "inline-block";
         if(outBtn) outBtn.style.display = "none";
       }
-      renderWorkspace();
+      renderWorkspace(); window._gkReady=true;
     }, e=>{
-      console.error("Firebase auth state listener error:", e.code || e.message, e);
+      window._gkReady=true; console.error("Firebase auth state listener error:", e.code || e.message, e);
       toast(firebaseAuthErrorMessage(e));
     });
   }catch(e){
@@ -1460,22 +1463,67 @@ function initFirebase(){
 }
 
 async function googleLogin(){
-  if(!auth){ toast("Firebase SDK लोड नहीं हुआ। पेज refresh करके दोबारा प्रयास करें।"); return; }
+  if(!auth){
+    toast("Firebase SDK अभी तैयार नहीं है। इंटरनेट जाँचकर पेज refresh करें।");
+    return;
+  }
+  const btn = document.getElementById("authActionBtn");
+  if(btn){ btn.disabled = true; btn.textContent = "Connecting to Google…"; }
   const provider = new firebase.auth.GoogleAuthProvider();
   provider.setCustomParameters({prompt:"select_account"});
   try{
-    // popup must open straight from the click; persistence is already set in initFirebase
-    await auth.signInWithPopup(provider);
-    toast("Google Login सफल हुआ।");
-  }catch(e){
-    console.error("Google sign-in popup error:", e.code || e.message, e);
-    if(["auth/popup-blocked","auth/operation-not-supported-in-this-environment"].includes(String(e.code || ""))){
-      toast("Google popup block ho gaya. Chrome settings me Pop-ups allow karke isi page par dobara Login karein. Redirect login is browser me session-state error de sakta hai.");
-      return;
+    // Wait until Firebase persistence is ready before opening the Google flow.
+    await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+    const result = await auth.signInWithPopup(provider);
+    if(!result || !result.user) throw new Error("Google ने account चुना, लेकिन Firebase user result नहीं मिला।");
+    currentUser = result.user;
+    console.info("Google sign-in completed:", result.user.email, result.user.uid);
+    toast("Google Login सफल: " + (result.user.email || ""));
+    // Update the visible interface immediately; profile loading must not block login UI.
+    const pill = document.getElementById("userPill");
+    const outBtn = document.getElementById("signOutBtn");
+    if(pill) pill.textContent = result.user.email || "Signed in";
+    if(outBtn) outBtn.style.display = "inline-block";
+    if(btn) btn.style.display = "none";
+    if(activePortal === "admin" && !isAuthorizedAdmin(result.user) && !adminImpersonateRole){
+      enteredPortal = null;
+      document.body.classList.remove("in-panel");
+      toast("यह Gmail Admin के लिए अधिकृत नहीं है।");
+    }else{
+      enteredPortal = activePortal;
+      document.body.classList.add("in-panel");
     }
-    toast(firebaseAuthErrorMessage(e));
+    renderWorkspace();
+    try{
+      await loadRoleProfiles();
+      renderWorkspace();
+    }catch(profileError){
+      console.error("Profile loading after Google sign-in failed:", profileError.code || profileError.message, profileError);
+      toast("Google Login हो गया, लेकिन profile data load नहीं हुआ: " + (profileError.code || profileError.message || "Unknown error"));
+    }
+  }catch(e){
+    console.error("Google sign-in error:", e.code || e.message, e);
+    const code = String(e.code || "");
+    if(code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment"){
+      try{
+        toast("Popup उपलब्ध नहीं है। अब Google Login redirect से खुलेगा…");
+        await auth.signInWithRedirect(provider);
+        return;
+      }catch(redirectError){
+        console.error("Google redirect sign-in failed:", redirectError.code || redirectError.message, redirectError);
+        toast(firebaseAuthErrorMessage(redirectError));
+      }
+    }else{
+      toast(firebaseAuthErrorMessage(e));
+    }
+  }finally{
+    if(btn && auth && !auth.currentUser){
+      btn.disabled = false;
+      btn.textContent = "Gmail Sign in";
+    }
   }
 }
+
 function signOutHub(){ adminImpersonateRole = null; adminImpersonateTarget = null; if(window._sellerOrdersUnsub){ window._sellerOrdersUnsub(); window._sellerOrdersUnsub = null; } if(auth) auth.signOut().then(()=>toast("Logged out")); }
 function openAuthForCurrentPortal(){ googleLogin(); }
 function goPortalPicker(){ window.scrollTo({top:0,behavior:"smooth"}); }
@@ -1690,9 +1738,9 @@ function renderWorkspace(){
   box.innerHTML = headerBar;
   box.appendChild(shell);
   box.insertAdjacentHTML("beforeend", buildMobileBottomNav());
-  inner.innerHTML = `<div class="card" style="text-align:center;color:#64748b">Loading section...</div>`;
+  
   const run = async ()=>{
-    showLoader();
+    window._gkRendering=(window._gkRendering||0)+1;
     try{
       if(activePortal === "rider") await renderRiderPortal(inner);
       else if(activePortal === "seller") await renderSellerPortal(inner);
@@ -1701,7 +1749,7 @@ function renderWorkspace(){
       console.error("Panel render error:", err);
       inner.innerHTML = `<div class="card" style="color:#dc2626">Panel error: ${safe(err.message||err)}</div>`;
     }finally{
-      hideLoader();
+      window._gkRendering--;
     }
   };
   run();
@@ -1802,7 +1850,7 @@ async function renderRiderPortal(box){
       <input id="riderOrderSearch" placeholder="Search Order ID, parcel name, village..." oninput="filterRiderOrdersDom()">
       <button type="button" class="btn btn-primary" onclick="filterRiderOrdersDom()">Search</button>
     </div>
-    <div id="riderOrdersList">Loading orders...</div>
+    <div id="riderOrdersList"></div>
   </div>`;
   loadRiderOrders();
 }
@@ -2456,7 +2504,7 @@ async function renderSellerPortal(box){
     box.innerHTML = `<div class="card">
       <div class="bar-head"><h3>Label &amp; QR Generator</h3><button type="button" class="btn btn-outline" onclick="loadSellerOrders()">Refresh</button></div>
       <div id="sellerLabelPreview"><p class="sub">Order Confirm tab se kisi order ka Label button dabayein, ya neeche se list dekhein.</p></div>
-      <div id="sellerOrdersBox">Loading...</div>
+      <div id="sellerOrdersBox"></div>
     </div>`;
     loadSellerOrders();
     return;
@@ -2470,7 +2518,7 @@ async function renderSellerPortal(box){
       <button type="button" class="btn btn-outline" onclick="loadSellerOrders()">Refresh</button>
     </div>
     <div id="sellerLabelPreview"></div>
-    <div id="sellerOrdersBox">Loading...</div>
+    <div id="sellerOrdersBox"></div>
   </div>`;
   window._gkSideCounts = { ...(window._gkSideCounts||{}), sellerOrders: undefined };
   loadSellerOrders();
@@ -3460,7 +3508,7 @@ async function renderAdminPortal(box){
     </div>`;
     filterObdOrders();
   }else if(adminTab === "returns"){
-    tabBody.innerHTML = `<div class="card"><div class="bar-head"><div><h2 style="margin:0">🔄 Clothing Return & Exchange Requests</h2><p class="sub">3-day window · Exchange only · No refunds</p></div><button class="btn btn-outline" onclick="loadAdminExchangeRequests()">↻ Refresh</button></div><div id="gkExchangeAdminList">Loading requests…</div></div>`;
+    tabBody.innerHTML = `<div class="card"><div class="bar-head"><div><h2 style="margin:0">🔄 Clothing Return & Exchange Requests</h2><p class="sub">3-day window · Exchange only · No refunds</p></div><button class="btn btn-outline" onclick="loadAdminExchangeRequests()">↻ Refresh</button></div><div id="gkExchangeAdminList"></div></div>`;
     loadAdminExchangeRequests();
   }else if(adminTab === "posters"){
     tabBody.innerHTML = `<div class="card">
@@ -3473,7 +3521,7 @@ async function renderAdminPortal(box){
       <div id="gkPosterStatus" class="gk-upload-status" style="display:none"></div>
       <button type="button" class="btn btn-primary" id="gkPosterUploadBtn" onclick="uploadAdminPoster()">＋ Upload Poster</button>
       <h3 style="margin-top:22px">Saved Posters</h3>
-      <div id="gkPosterList"><p class="sub">Loading posters…</p></div>
+      <div id="gkPosterList"></div>
     </div>`;
     loadAdminPosters();
   }else if(adminTab === "catalog"){
@@ -3605,7 +3653,7 @@ async function renderAdminPortal(box){
       <label class="field"><span>आखिरी तारीख (खाली = कोई limit नहीं)</span><input id="cpExp" type="date"></label>
       <button class="btn btn-green" onclick="generateAdminCoupon()">Generate &amp; Save Coupon</button>
     </div>
-    <div class="card coupon-list-grid"><h3>Active &amp; Saved Coupons</h3><div id="adminCouponList">Loading coupons...</div></div>`;
+    <div class="card coupon-list-grid"><h3>Active &amp; Saved Coupons</h3><div id="adminCouponList"></div></div>`;
   loadAdminCoupons();
   }else if(adminTab === "payouts"){
     const savedRate = Number(localStorage.getItem("gk_rider_rate") || DEFAULT_RIDER_RATE_PER_DELIVERY);
@@ -3655,7 +3703,7 @@ async function renderAdminPortal(box){
               <div class="sub" style="margin:2px 0 0">Har seller ka din-wise सामान, order IDs aur ek-saath Payment button.</div>
             </div>
           </div>
-          <div id="adminSellerSettlementBox">Loading seller settlements...</div>
+          <div id="adminSellerSettlementBox"></div>
         </div>
         <div class="backup-box">
           <h4>💾 Firebase Backup, Upload &amp; Restore</h4>
@@ -3666,7 +3714,7 @@ async function renderAdminPortal(box){
             <button type="button" class="btn btn-green" onclick="saveFirebaseBackupToCloud()">☁ Save Cloud Backup</button>
             <button type="button" class="btn btn-outline" onclick="triggerBackupFileUpload()">⬆ Upload Backup File</button>
           </div>
-          <div id="adminCloudBackupsList" style="margin-top:10px">Loading cloud backups...</div>
+          <div id="adminCloudBackupsList" style="margin-top:10px"></div>
         </div>
         <div class="wipe-box">
           <h4>⚠️ Full Firebase Data Wipe &amp; Refresh (One-Time Option)</h4>
