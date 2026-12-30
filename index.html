@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Gumani kart | Rider · Seller · Admin Control Hub</title>
+<title>Gumani Kart — Admin Panel</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
@@ -701,14 +701,21 @@ body.in-panel .container{
 #spPreviewBox,#apPreviewBox{min-height:110px}
 .cat-preview-img{max-width:150px;max-height:150px;object-fit:contain;border-radius:14px;background:#f8fafc;border:1px solid #e2e8f0;padding:5px}
 </style>
+<style>
+/* Standalone Admin page — fixed portal */
+body.gk-fixed-portal #portalPicker{display:none!important}
+body.gk-fixed-portal .topbar .top-actions{display:none!important}
+body.gk-fixed-portal #portalWorkspace{padding-top:4px}
+.gk-boot-brand{font-weight:900;letter-spacing:-.3px}
+</style>
 </head>
 <body>
 <header class="topbar">
-  <div class="brand" onclick="goPortalPicker()" style="cursor:pointer">
+  <div class="brand">
     <div class="brand-badge">GK</div>
     <div>
       <h1>Gumani kart Control Hub</h1>
-      <small>Rider · Seller · Admin Portals</small>
+      <small>Admin Operations Portal</small>
     </div>
   </div>
   <div class="top-actions">
@@ -727,7 +734,7 @@ body.in-panel .container{
     </div>
   </div>
   <!-- 3 PORTAL LOGOS ON ENTRY -->
-  <section class="portal-grid">
+  <section class="portal-grid" id="portalPicker">
     <button type="button" class="portal-card rider active" id="card-rider" onclick="selectPortal('rider')">
       <div class="portal-ico">🛵</div>
       <b>Rider Panel</b>
@@ -787,7 +794,9 @@ let priceOverrides = {};
 let deletedCatalogIds = new Set();
 
 let auth = null, db = null, storage = null, currentUser = null;
-let activePortal = "rider";
+const GK_PORTAL_PARAM = "admin";
+const GK_FIXED_PORTAL = "admin";
+let activePortal = "admin";
 let enteredPortal = null;
 let adminTab = "home";
 let sellerTab = "orders";
@@ -1321,6 +1330,7 @@ function initFirebase(){
     });
     auth.onAuthStateChanged(async u=>{
       currentUser = u;
+      if(GK_FIXED_PORTAL) activePortal = GK_FIXED_PORTAL;
       const pill = document.getElementById("userPill");
       const authBtn = document.getElementById("authActionBtn");
       const outBtn = document.getElementById("signOutBtn");
@@ -1386,6 +1396,7 @@ function openAuthForCurrentPortal(){ googleLogin(); }
 function goPortalPicker(){ window.scrollTo({top:0,behavior:"smooth"}); }
 
 function selectPortal(p){
+  if(GK_FIXED_PORTAL && p !== GK_FIXED_PORTAL) return;
   activePortal = p;
   ["rider","seller","admin"].forEach(k=>{
     document.getElementById("card-"+k)?.classList.toggle("active", k===p);
@@ -2261,6 +2272,7 @@ async function renderSellerPortal(box){
         <label class="field"><span>Mobile Number *</span><input id="sPhone" type="tel" placeholder="10-digit mobile"></label>
         <label class="field"><span>Village / Market *</span><input id="sMarket" value="Gumani Bazar" placeholder="Market area"></label>
       </div>
+      <label class="field"><span>GST Number (Optional for now)</span><input id="sGst" maxlength="15" placeholder="Enter GSTIN if available" autocapitalize="characters"></label>
       <button type="button" class="btn btn-primary" onclick="submitSellerRegistration()">Submit Seller Form for Approval</button>
     </div>`;
     return;
@@ -2378,10 +2390,12 @@ async function submitSellerRegistration(){
   const ownerName = (document.getElementById("sOwner")?.value||"").trim();
   const phone = (document.getElementById("sPhone")?.value||"").trim();
   const market = (document.getElementById("sMarket")?.value||"Gumani Bazar").trim();
+  const gstNumber = (document.getElementById("sGst")?.value||"").trim().toUpperCase();
   if(!shopName || !ownerName || phone.length<10){ toast("Shop Name, Owner aur Mobile bharein"); return; }
+  if(gstNumber && !/^[0-9A-Z]{15}$/.test(gstNumber)){ toast("GSTIN 15 characters ka hona chahiye."); return; }
   const sellerId = generateRoleId("JKSL");
   const payload = {
-    uid: currentUser.uid, sellerId, email: currentUser.email, shopName, ownerName, phone, market,
+    uid: currentUser.uid, sellerId, email: currentUser.email, shopName, ownerName, phone, market, gstNumber,
     status: "Pending", createdAt: firebase.firestore.FieldValue.serverTimestamp()
   };
   try{
@@ -3811,6 +3825,7 @@ setInterval(()=>{
   if(activePortal==='rider' && riderTab==='payout') renderWorkspace();
   if(activePortal==='admin' && adminTab==='payouts') renderWorkspace();
 }, TWENTY_FOUR_HOURS_MS);
+if(GK_FIXED_PORTAL) document.body.classList.add("gk-fixed-portal");
 renderWorkspace();
 </script>
 
