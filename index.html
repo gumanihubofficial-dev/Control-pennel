@@ -708,11 +708,92 @@ body.gk-fixed-portal .topbar .top-actions{display:none!important}
 body.gk-fixed-portal #portalWorkspace{padding-top:4px}
 .gk-boot-brand{font-weight:900;letter-spacing:-.3px}
 </style>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Hind:wght@400;600&display=swap" rel="stylesheet">
+<style id="gkTheme">
+:root{--t:#0c3b38;--m:#ffb21e;--bg:#eef4f2;--ln:#d5e3df}
+body{background:var(--bg)!important;font-family:Hind,system-ui,sans-serif!important}
+h1,h2,h3,.gk-splash b,.portal-focus-title b{font-family:'Baloo 2',sans-serif!important}
+header{background:var(--t)!important}
+.card{border:1px solid var(--ln)!important;border-radius:18px!important;box-shadow:none!important;background:#fff}
+.auth-box{border-top:6px solid var(--m)!important;text-align:center;border-radius:80px 80px 20px 20px!important;padding-top:36px!important}
+.gk-splash{background:var(--t)!important;color:#fff!important;border-radius:24px 24px 60px 24px!important}
+.gk-splash *{color:#fff}
+.btn,.google-btn,.pill-btn{border-radius:14px!important;min-height:40px;font-weight:600!important;transition:transform .12s}
+.btn:active,.google-btn:active,.pill-btn:active{transform:translateY(2px) scale(.97)}
+.btn-primary,.btn-navy{background:var(--t)!important;color:#fff!important;border:0!important;box-shadow:0 3px 0 #061f1d}
+.btn-green{background:#178a52!important;color:#fff!important;border:0!important;box-shadow:0 3px 0 #0e5c36}
+.btn-red{background:#fff0f0!important;color:#c42b30!important;border:1.5px solid #f3b4b6!important}
+.btn-outline{background:#fff!important;border:1.5px solid var(--ln)!important;color:var(--t)!important}
+.google-btn,.pill-btn.gold{background:var(--m)!important;color:#2b1c00!important;border:0!important;box-shadow:0 3px 0 #b87900}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--m)!important;outline-offset:2px}
+.gk-i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;flex:none}
+.gk-nav-item{border-radius:14px!important}.gk-nav-item.active{background:var(--t)!important;color:#fff!important}.gk-nav-item.active .gk-i{stroke:var(--m)}
+.gk-mobile-bottom-nav{background:var(--t)!important;border:0!important;border-radius:24px!important;left:8px!important;right:8px!important;width:auto!important;bottom:calc(8px + env(safe-area-inset-bottom))!important;overflow-x:auto!important;justify-content:flex-start!important;grid-auto-flow:column!important;grid-auto-columns:72px!important;grid-template-columns:none!important;padding:7px!important;gap:4px!important;scrollbar-width:none}
+.gk-mobile-bottom-nav button{min-width:70px;flex:0 0 auto;background:none!important;color:#bfd8d3!important;border:0!important;border-radius:18px!important;padding:8px 2px!important}
+.gk-mobile-bottom-nav button.active{background:var(--m)!important;color:#2b1c00!important}
+.gk-hero{background:var(--t);color:#fff;border-radius:24px 24px 24px 70px;padding:20px 26px;margin-bottom:12px;display:grid}
+.gk-hero b{font:800 40px 'Baloo 2',sans-serif;color:var(--m)}
+.gk-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.gk-kpi{background:#fff;border:1px solid var(--ln);border-radius:18px;padding:12px 4px;display:grid;justify-items:center;color:var(--t);cursor:pointer}
+.gk-kpi b{font:800 24px 'Baloo 2',sans-serif}
+.gk-bar{display:grid;grid-template-columns:90px 1fr 34px;gap:8px;align-items:center;margin:8px 0}.gk-bar i{height:10px;background:var(--bg);border-radius:9px;overflow:hidden}.gk-bar em{display:block;height:100%;background:var(--m)}
+.gk-search{width:100%;box-sizing:border-box;padding:13px 16px;border:2px solid var(--ln);border-radius:16px;font-size:16px}
+.gk-chips{display:flex;gap:6px;overflow-x:auto;margin:10px 0}.gk-chips button{white-space:nowrap;border:1.5px solid var(--ln);background:#fff;border-radius:30px;padding:8px 14px}.gk-chips button.on{background:var(--t);color:#fff}
+.gk-ap-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.gk-ap{background:#fff;border:1px solid var(--ln);border-left:5px solid var(--m);border-radius:18px;padding:12px;display:grid;grid-template-columns:48px 1fr;gap:10px}
+.gk-ap[data-st=approved]{border-left-color:#178a52}.gk-ap[data-st=rejected]{border-left-color:#c42b30}
+.gk-ap .actions-inline{grid-column:1/-1}.gk-ap-info{min-width:0;overflow-wrap:anywhere}.gk-ap-info small{display:block}
+.gk-av{width:48px;height:48px;border-radius:16px;background:var(--t);color:var(--m);display:grid;place-items:center;font-weight:800;font-size:22px}
+.gk-thumb,.price-item-thumb{width:58px!important;height:58px!important;object-fit:cover;border-radius:12px;background:var(--bg);flex:none;cursor:zoom-in}
+.list-item.gk-cat{display:grid!important;grid-template-columns:58px 1fr;gap:10px}.gk-cat .actions-inline{grid-column:1/-1}
+.cat-preview-card img{max-width:120px!important;max-height:120px!important;object-fit:contain}
+.gk-loader-overlay svg{width:100px;height:100px}
+#gkZoom{position:fixed;inset:0;z-index:99999;background:#000c;display:grid;place-items:center}#gkZoom img{max-width:92%;max-height:80%;border-radius:16px}
+</style>
+<script>
+function gkIcon(k){const p={home:'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6',orders:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',obd:'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',returns:'M4 9h13l-3-3M20 15H7l3 3',approvals:'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-5',catalog:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM17 14v6M14 17h6',prices:'M7 5h11M7 10h11M7 5c8 0 8 9 0 9l8 7',payouts:'M3 6h18v12H3zM12 9a3 3 0 100 6 3 3 0 000-6M6 12h.01M18 12h.01',coupons:'M3 7h18v3a2 2 0 000 4v3H3v-3a2 2 0 000-4zM14 8v2M14 14v2',help:'M4 15v-3a8 8 0 0116 0v3M4 14h3v5H4zM17 14h3v5h-3z',posters:'M4 4h16v16H4zM4 17l5-5 4 4 3-3 4 4M15 8h.01',officeLocation:'M12 21s7-6 7-12a7 7 0 00-14 0c0 6 7 12 7 12zM12 7a2 2 0 100 4 2 2 0 000-4',upload:'M12 5v14M5 12h14',ledger:'M5 3h14v18H5zM9 3v18',label:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3M21 21h-4',payout:'M3 6h18v12H3zM12 9a3 3 0 100 6 3 3 0 000-6',profile:'M12 4a4 4 0 100 8 4 4 0 000-8M4 21c1-8 15-8 16 0'};return `<svg class="gk-i" viewBox="0 0 24 24" aria-hidden="true"><path d="${p[k]||p.catalog}"/></svg>`}
+function gkApSet(k,v){const f=window._apF;f[k]=v;const q=f.q.trim().toLowerCase();let n=0;
+document.querySelectorAll('.gk-ap').forEach(c=>{const ok=(!f.role||c.dataset.role===f.role)&&(!f.st||c.dataset.st===f.st)&&(!q||c.dataset.q.includes(q));c.style.display=ok?'':'none';if(ok)n++});
+document.querySelectorAll('.gk-chips').forEach(g=>g.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===f[g.dataset.key])));
+const e=document.getElementById('gkApEmpty');if(e)e.style.display=n?'none':''}
+function gkZoom(src){const d=document.createElement('div');d.id='gkZoom';d.onclick=()=>d.remove();const i=new Image();i.src=src;d.appendChild(i);document.body.appendChild(d)}
+</script>
+<style id="gkTop">
+html body header.topbar{position:relative;background:#0c3b38!important;border-radius:0!important;box-shadow:none!important;padding:calc(16px + env(safe-area-inset-top)) 16px 18px!important;margin-bottom:22px!important;flex-wrap:wrap;overflow:visible!important}
+html body header.topbar::after{content:"";position:absolute;left:0;right:0;top:100%;height:16px;background:radial-gradient(circle at 16px 0,#ffb21e 15.5px,transparent 16px) 0 0/64px 16px repeat-x,radial-gradient(circle at 16px 0,#fff3d6 15.5px,transparent 16px) 32px 0/64px 16px repeat-x;filter:drop-shadow(0 3px 2px #0c3b3833)}
+html body .topbar .brand-badge{width:54px!important;height:54px!important;border-radius:50%!important;background:#fff!important;border:3px solid #ffb21e;box-shadow:none!important;display:grid;place-items:center}
+.brand-badge svg{width:40px;height:40px;fill:none;stroke:#0c3b38;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+html body .topbar .brand h1{font:800 21px/1.2 'Baloo 2',sans-serif!important;color:#fff!important}
+html body .topbar .brand small{color:#ffcf6b!important;font-size:13px}
+html body .portal-focus-bar{background:#fff!important;border:2px solid #0c3b38!important;border-radius:40px!important;box-shadow:0 4px 0 #ffb21e!important;padding:8px 12px!important}
+html body .portal-focus-title b{color:#0c3b38!important}
+html body .gk-splash{background:#fff8e8!important;border:2px dashed #e0a21a!important;border-radius:20px!important;box-shadow:none!important}
+html body .gk-splash *{color:#0c3b38!important}
+html body .gk-anim-mark{background:#ffb21e!important;border-radius:50%!important}
+</style>
+<style>.gk-cp{display:grid;grid-template-columns:92px 1fr;margin:12px 0;border:2px solid #d5e3df;border-radius:18px;overflow:hidden;background:#fff}
+.gk-cp-amt{display:grid;place-items:center;text-align:center;padding:8px;font:800 22px 'Baloo 2',sans-serif;background:#0c3b38;color:#ffb21e;border-right:4px dashed #fff}
+.gk-cp.pub .gk-cp-amt{background:#ffb21e;color:#0c3b38}.gk-cp-body{padding:10px;min-width:0;overflow-wrap:anywhere}.gk-cp-body small{display:block}</style>
 </head>
 <body>
+<style>
+#gkPre{position:fixed;inset:0;z-index:999999;display:grid;place-content:center;justify-items:center;gap:14px;background:#0c3b38;color:#fff;font-family:'Baloo 2',system-ui,sans-serif;transition:opacity .6s,visibility .6s}
+#gkPre.out{opacity:0;visibility:hidden}
+#gkPre svg{width:150px;height:150px}
+#gkPre svg *,.gk-loader-overlay svg *{fill:none;stroke:#ffb21e;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;animation:gkDraw 2.4s ease-in-out infinite}
+#gkPre svg *:nth-child(2),#gkPre svg *:nth-child(3){stroke:#fff;animation-delay:.2s}
+@keyframes gkDraw{45%,75%{stroke-dashoffset:0}100%{stroke-dashoffset:-1}}
+#gkPre b{font-size:30px}#gkPre small{opacity:.75}
+@media(prefers-reduced-motion:reduce){#gkPre svg *{animation:none;stroke-dashoffset:0}}
+</style>
+<div id="gkPre" role="status"><svg viewBox="0 0 120 120" aria-hidden="true"><path pathLength="1" d="M14 30h13l13 48h46l12-36H34"/><path pathLength="1" d="M68 52c-4-5-19-5-19 9s15 14 19 7v-7H60"/><path pathLength="1" d="M75 50v22M89 50 76 62l14 10"/><circle pathLength="1" cx="47" cy="93" r="7"/><circle pathLength="1" cx="81" cy="93" r="7"/></svg><b>Gumani kart</b><small>आपका डेटा लोड हो रहा है…</small></div>
+<script>(function(){var t=Date.now(),loaded=false;addEventListener('load',function(){loaded=true});
+var i=setInterval(function(){var age=Date.now()-t,ok=false;try{ok=loaded&&window._gkAuthSeen&&_gkBusyDepth===0&&(!currentUser||!!document.querySelector('#adminTabBody>*,.stats-grid,#riderOrdersList,#sellerOrdersBox'))}catch(e){}
+if((ok&&age>1600)||age>9000){clearInterval(i);document.getElementById('gkPre').classList.add('out')}},150)})();</script>
+
 <header class="topbar">
   <div class="brand">
-    <div class="brand-badge">GK</div>
+    <div class="brand-badge"><svg viewBox="0 0 120 120" aria-hidden="true"><path pathLength="1" d="M14 30h13l13 48h46l12-36H34"/><path pathLength="1" d="M68 52c-4-5-19-5-19 9s15 14 19 7v-7H60"/><path pathLength="1" d="M75 50v22M89 50 76 62l14 10"/><circle pathLength="1" cx="47" cy="93" r="7"/><circle pathLength="1" cx="81" cy="93" r="7"/></svg></div>
     <div>
       <h1>Gumani kart Control Hub</h1>
       <small>Admin Operations Portal</small>
@@ -762,7 +843,7 @@ body.gk-fixed-portal #portalWorkspace{padding-top:4px}
     <button type="button" onclick="closeQrFailurePopup()">TRY AGAIN</button>
   </div>
 </div>
-<div class="gk-loader-overlay" id="gkLoaderOverlay" aria-hidden="true"><div class="gk-spinner-ring"></div></div>
+<div class="gk-loader-overlay" id="gkLoaderOverlay" aria-hidden="true"><svg viewBox="0 0 120 120" aria-hidden="true"><path pathLength="1" d="M14 30h13l13 48h46l12-36H34"/><path pathLength="1" d="M68 52c-4-5-19-5-19 9s15 14 19 7v-7H60"/><path pathLength="1" d="M75 50v22M89 50 76 62l14 10"/><circle pathLength="1" cx="47" cy="93" r="7"/><circle pathLength="1" cx="81" cy="93" r="7"/></svg></div>
 
 
 
@@ -1331,7 +1412,7 @@ function initFirebase(){
         toast(firebaseAuthErrorMessage(e));
       }
     });
-    auth.onAuthStateChanged(async u=>{
+    auth.onAuthStateChanged(async u=>{ window._gkAuthSeen=true;
       currentUser = u;
       if(GK_FIXED_PORTAL) activePortal = GK_FIXED_PORTAL;
       const pill = document.getElementById("userPill");
@@ -1464,7 +1545,7 @@ function buildSideNavHtml(counts){
     </div>
     <nav class="gk-nav-list">
       ${items.map(it=>`<button type="button" class="gk-nav-item ${curKey===it.key?'active':''}" onclick="switchSideSection('${activePortal}','${it.key}')">
-        <span>${it.ico} ${it.label}</span>
+        <span>${gkIcon(it.key)} ${it.label}</span>
         ${it.cnt!==""?`<span class="gk-nav-count">${it.cnt}</span>`:""}
       </button>`).join("")}
     </nav>
@@ -1560,7 +1641,7 @@ function buildMobileBottomNav(){
   ];
   const current = isAdm ? adminTab : isSel ? sellerTab : riderTab;
   return `<nav class="gk-mobile-bottom-nav" aria-label="Panel navigation">${items.map(([key,ico,label])=>
-    `<button type="button" class="${current===key?'active':''}" onclick="switchSideSection('${activePortal}','${key}')"><span>${ico}</span><small>${label}</small></button>`
+    `<button type="button" class="${current===key?'active':''}" onclick="switchSideSection('${activePortal}','${key}')"><span>${gkIcon(key)}</span><small>${label}</small></button>`
   ).join("")}</nav>`;
 }
 
@@ -3066,7 +3147,8 @@ function filterCatalogDom(){
   if(!box) return;
   box.innerHTML = rows.map(p=>{
     const isOos = String(p.stock || "") === "Out of Stock";
-    return `<div class="list-item">
+    return `<div class="list-item gk-cat">
+    <img class="gk-thumb" loading="lazy" src="${safe(p.img||'')}" alt="${safe(p.name)}" onclick="gkZoom(this.src)" onerror="this.style.visibility='hidden'">
     <div>
       <b>${safe(p.name)}</b> <span class="badge ${p._source==='live'?'b-active':'b-picked'}">${p._source==='live'?'LIVE':'CATALOG'}</span>
       <span class="badge ${isOos?'b-oos':'b-approved'}">${safe(p.stock||'In Stock')}</span>
@@ -3288,54 +3370,43 @@ async function renderAdminPortal(box){
   const tabBody = document.getElementById("adminTabBody");
 
   if(adminTab === "home"){
-    tabBody.innerHTML = `<div class="card">
-      <div class="bar-head"><div><h2 style="margin:0">Welcome to Gumani Kart Admin</h2><p class="sub">आज के operations का overview और quick access.</p></div><span class="badge b-active">Admin Control</span></div>
-      <div class="stats-grid">
-        <div class="stat-tile"><small>Pending Orders</small><b>${orders.filter(x=>["Pending","Confirmation Call"].includes(x.status||"Pending")).length}</b></div>
-        <div class="stat-tile"><small>Pending Riders</small><b>${ridersList.filter(x=>String(x.status||"Pending").toLowerCase()!=="approved").length}</b></div>
-        <div class="stat-tile"><small>Pending Sellers</small><b>${sellersList.filter(x=>String(x.status||"Pending").toLowerCase()!=="approved").length}</b></div>
-        <div class="stat-tile"><small>Catalog Products</small><b>${BASE_CATALOG.length + pSnap.size}</b></div>
-      </div>
-      <h3>Quick Actions</h3><div class="actions-inline">
-        <button class="btn btn-primary" onclick="switchSideSection('admin','orders')">📦 Pending Orders</button>
-        <button class="btn btn-outline" onclick="switchSideSection('admin','approvals')">✅ Approvals</button>
-        <button class="btn btn-outline" onclick="switchSideSection('admin','catalog')">➕ Add Catalog</button>
-        <button class="btn btn-outline" onclick="switchSideSection('admin','prices')">₹ Manage Prices</button>
-      </div>
-    </div>`;
+    const all=getMergedCatalog(pSnap.docs.map(d=>({id:d.id,...d.data()})));
+    const oos=all.filter(p=>p.stock==="Out of Stock").length;
+    const n=(...st)=>orders.filter(o=>st.includes(o.status||"Pending")).length;
+    const pend=l=>l.filter(x=>String(x.status||"Pending").toLowerCase()==="pending").length;
+    const done=orders.filter(isDeliveredToday), sale=done.reduce((t,o)=>t+Number(o.total||0),0);
+    const flow=[["Pending",n("Pending","Confirmation Call")],["Confirmed",n("Confirmed")],["Packing",n("Packing")],["Dispatched",n("Dispatched","Picked Up")],["Delivered",n("Delivered")],["Cancelled",n("Cancelled")]];
+    const max=Math.max(1,...flow.map(f=>f[1]));
+    const tile=(tab,label,val)=>`<button type="button" class="gk-kpi" onclick="switchSideSection('admin','${tab}')">${gkIcon(tab)}<b>${val}</b><small>${label}</small></button>`;
+    tabBody.innerHTML=`<div class="gk-hero"><small>आज डिलीवर हुई बिक्री</small><b>${money(sale)}</b><span>${done.length} ऑर्डर पहुँचे</span></div>
+    <div class="gk-kpis">${tile('orders','Pending orders',flow[0][1])}${tile('approvals','Approval बाकी',pend(ridersList)+pend(sellersList))}${tile('obd','OBD ready',window._gkSideCounts.obdReady)}${tile('catalog','Out of stock',oos)}${tile('prices','Products',all.length)}${tile('help','Help tickets',tSnap.size)}</div>
+    <div class="card"><h3>ऑर्डर कहाँ तक पहुँचे</h3>${flow.map(f=>`<div class="gk-bar"><span>${f[0]}</span><i><em style="width:${f[1]/max*100}%"></em></i><b>${f[1]}</b></div>`).join("")}</div>
+    <div class="card"><h3>सभी सेक्शन</h3><div class="gk-kpis">${[["returns","Exchange"],["posters","Posters"],["payouts","Payouts"],["coupons","Coupons"],["officeLocation","Office"],["orders","Orders"]].map(x=>tile(x[0],x[1],"")).join("")}</div></div>`;
   }else if(adminTab === "approvals"){
     const riders = rSnap.docs.map(d=>({id:d.id,...d.data()}));
     const sellers = sSnap.docs.map(d=>({id:d.id,...d.data()}));
-    const rHtml = riders.map(r=>{
-      const isApp = String(r.status||"").toLowerCase() === "approved";
-      const openRBtn = `<button class="btn btn-primary" onclick="openAdminAsRole('rider','${encodeURIComponent(r.uid||r.id)}')">Open Rider</button>`;
-      const btns = isApp
-        ? `${openRBtn}<button class="btn btn-red" onclick="deleteRoleAccount('gumaniHubRiders','${r.id}')">Delete</button>`
-        : `${openRBtn}<button class="btn btn-green" onclick="setRoleApproval('gumaniHubRiders','${r.id}','Approved')">Approve</button><button class="btn btn-red" onclick="setRoleApproval('gumaniHubRiders','${r.id}','Rejected')">Reject</button>`;
-      return `<div class="list-item"><div><b>${safe(r.name)}</b> <span class="badge ${isApp?'b-approved':'b-pending'}">${safe(r.status||'Pending')}</span><small>${safe(r.email)} · ${safe(r.vehicleNumber)} · ${safe(r.phone)}</small></div><div class="actions-inline">${btns}</div></div>`;
-    }).join("") || "<p class='sub'>No riders.</p>";
-
-    const sHtml = sellers.map(sl=>{
-      const isApp = String(sl.status||"").toLowerCase() === "approved";
-      const openSBtn = `<button class="btn btn-navy" onclick="openAdminAsRole('seller','${encodeURIComponent(sl.uid||sl.id)}')">Open Seller</button>`;
-      const btns = isApp
-        ? `${openSBtn}<button class="btn btn-red" onclick="deleteRoleAccount('gumaniHubSellers','${sl.id}')">Delete</button>`
-        : `${openSBtn}<button class="btn btn-green" onclick="setRoleApproval('gumaniHubSellers','${sl.id}','Approved')">Approve</button><button class="btn btn-red" onclick="setRoleApproval('gumaniHubSellers','${sl.id}','Rejected')">Reject</button>`;
-      return `<div class="list-item"><div><b>${safe(sl.shopName)}</b> <span class="badge ${isApp?'b-approved':'b-pending'}">${safe(sl.status||'Pending')}</span><small>${safe(sl.email)} · ${safe(sl.ownerName)} · ${safe(sl.phone)}</small></div><div class="actions-inline">${btns}</div></div>`;
-    }).join("") || "<p class='sub'>No sellers.</p>";
-
-    tabBody.innerHTML = `
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-          <h3 style="margin:0">Quick Panel Access (Same Admin Gmail)</h3>
-          <div class="actions-inline">
-            <button type="button" class="btn btn-primary" onclick="openAdminAsRole('rider','')">🛵 Open Rider Panel</button>
-            <button type="button" class="btn btn-navy" onclick="openAdminAsRole('seller','')">🏪 Open Seller Panel</button>
-          </div>
-        </div>
-      </div>
-      <div class="card"><h3>Rider Approvals</h3>${rHtml}</div>
-      <div class="card"><h3>Seller Approvals</h3>${sHtml}</div>`;
+    const card=(x,role)=>{
+      const col=role==='rider'?'gumaniHubRiders':'gumaniHubSellers';
+      const st=String(x.status||'Pending'), k=st.toLowerCase();
+      const name=(role==='rider'?x.name:x.shopName)||'—', info=role==='rider'?x.vehicleNumber:x.ownerName;
+      const acts=k==='approved'
+        ?`<button class="btn btn-red" onclick="deleteRoleAccount('${col}','${x.id}')">Delete</button>`
+        :`<button class="btn btn-green" onclick="setRoleApproval('${col}','${x.id}','Approved')">✓ Approve</button><button class="btn btn-red" onclick="confirm('Reject करें?')&&setRoleApproval('${col}','${x.id}','Rejected')">Reject</button>`;
+      return `<article class="gk-ap" data-role="${role}" data-st="${safe(k)}" data-q="${safe([name,x.email,x.phone,info].join(' ').toLowerCase())}">
+        <div class="gk-av">${safe(String(name).charAt(0).toUpperCase())}</div>
+        <div class="gk-ap-info"><b>${safe(name)}</b> <span class="badge ${k==='approved'?'b-approved':'b-pending'}">${safe(st)}</span>
+        <small>${role==='rider'?'Rider':'Seller'}, ${safe(info||'')}</small><small>${safe(x.email||'')}</small>
+        <a href="tel:${safe(x.phone||'')}">${safe(x.phone||'')}</a></div>
+        <div class="actions-inline">${acts}<button class="btn btn-outline" onclick="openAdminAsRole('${role}','${encodeURIComponent(x.uid||x.id)}')">Open</button></div></article>`;
+    };
+    const chips=(key,list)=>`<div class="gk-chips" data-key="${key}">${list.map(c=>`<button type="button" class="${(window._apF?.[key]||'')===c[0]?'on':''}" data-v="${c[0]}" onclick="gkApSet('${key}','${c[0]}')">${c[1]}</button>`).join('')}</div>`;
+    window._apF=window._apF||{role:'',st:'',q:''};
+    tabBody.innerHTML=`<div class="card"><h2>Approvals</h2>
+      <input class="gk-search" type="search" placeholder="नाम, फ़ोन, ईमेल से खोजें" value="${safe(window._apF.q)}" oninput="gkApSet('q',this.value)">
+      ${chips('role',[['','सभी'],['rider','Riders'],['seller','Sellers']])}${chips('st',[['','हर status'],['pending','Pending'],['approved','Approved'],['rejected','Rejected']])}
+      <div class="actions-inline"><button type="button" class="btn btn-outline" onclick="openAdminAsRole('rider','')">Open Rider Panel</button><button type="button" class="btn btn-outline" onclick="openAdminAsRole('seller','')">Open Seller Panel</button></div></div>
+      <div class="gk-ap-grid">${riders.map(r=>card(r,'rider')).join('')}${sellers.map(x=>card(x,'seller')).join('')}</div><p id="gkApEmpty" class="sub">इस filter में कोई नहीं मिला।</p>`;
+    gkApSet('q',window._apF.q);
   }else if(adminTab === "orders"){
     const approvedRiders = rSnap.docs.map(d=>({id:d.id,...d.data()})).filter(r=>r.status==="Approved");
     window._admOrdersCache = orders.filter(o=>!isOrderExpiredFromAdmin(o));
@@ -3524,6 +3595,10 @@ async function renderAdminPortal(box){
         <label class="field"><span>Min Order (₹)</span><input id="cpMin" type="number" value="0"></label>
         <label class="field"><span>Max Discount (₹, for %)</span><input id="cpMax" type="number" value="0"></label>
       </div>
+      <button type="button" class="btn btn-outline" onclick="gkRandomCode()">Unique code बनाएँ</button>
+      <label class="field"><span>यह coupon किसके लिए है?</span><select id="cpVis" onchange="document.getElementById('cpWhoBox').hidden=this.value!=='private'"><option value="private">खास ग्राहक (Private)</option><option value="public">सबके लिए (Public, website पर दिखेगा)</option></select></label>
+      <label class="field" id="cpWhoBox"><span>ग्राहक का phone या email (कई हों तो comma लगाएँ)</span><input id="cpWho" placeholder="9876543210, name@gmail.com"></label>
+      <label class="field"><span>आखिरी तारीख (खाली = कोई limit नहीं)</span><input id="cpExp" type="date"></label>
       <button class="btn btn-green" onclick="generateAdminCoupon()">Generate &amp; Save Coupon</button>
     </div>
     <div class="card coupon-list-grid"><h3>Active &amp; Saved Coupons</h3><div id="adminCouponList">Loading coupons...</div></div>`;
@@ -3904,14 +3979,27 @@ async function loadAdminCoupons(){
   if(!box || !db) return;
   const snap = await db.collection("gumaniHubCoupons").get();
   const rows = snap.docs.map(d=>({id:d.id,...d.data()}));
-  box.innerHTML = rows.length ? rows.map(c=>`<div class="list-item">
-    <div><b>${safe(c.code||c.id)}</b> <span class="badge ${c.active!==false?'b-active':'b-rejected'}">${c.active!==false?'Active':'Inactive'}</span>
-    <small>${c.discountType==='percent'?`${c.discountValue}% OFF`:`₹${c.discountValue} OFF`} · Min: ${money(c.minOrderAmount||0)} · Used: ${Number(c.usedCount||0)}</small></div>
+  const off=c=>c.discountType==='percent'?`${Number(c.discountValue)}% OFF`:`₹${Number(c.discountValue)} OFF`;
+  box.innerHTML = rows.length ? rows.map(c=>{const pub=c.visibility==='public', old=c.expiresOn&&c.expiresOn<gkToday();
+    return `<div class="gk-cp ${pub?'pub':''}"><div class="gk-cp-amt">${off(c)}</div>
+    <div class="gk-cp-body"><b>${safe(c.code||c.id)}</b> <span class="badge ${c.active!==false&&!old?'b-active':'b-rejected'}">${old?'Expired':c.active!==false?'Active':'Inactive'}</span> <span class="badge ${pub?'b-approved':'b-pending'}">${pub?'Public':'Private'}</span>
+    <small>Min order: ${money(c.minOrderAmount||0)}, Used: ${Number(c.usedCount||0)}${c.expiresOn?`, ${safe(c.expiresOn)} तक`:''}</small>
+    ${pub?'':`<small>किसके लिए: ${safe((c.allowedContacts||[]).join(', ')||'तय नहीं')}</small>`}
     <div class="actions-inline">
+      <button class="btn btn-primary" onclick="setCouponVisibility('${safe(c.id)}','${pub?'private':'public'}')">${pub?'Private करें':'Public करें'}</button>
       <button class="btn btn-outline" onclick="toggleCouponActive('${safe(c.id)}', ${c.active===false})">${c.active===false?'Enable':'Disable'}</button>
       <button class="btn btn-red" onclick="deleteCouponDoc('${safe(c.id)}')">Delete</button>
-    </div>
-  </div>`).join("") : "<p class='sub'>No coupons generated yet.</p>";
+    </div></div></div>`}).join("") : "<p class='sub'>अभी कोई coupon नहीं है।</p>";
+}
+function gkToday(){return new Date().toLocaleDateString('en-CA')}
+function gkContacts(t){return String(t||'').split(/[,;\n]/).map(x=>x.trim().toLowerCase()).map(x=>x.includes('@')?x:x.replace(/\D/g,'').slice(-10)).filter(x=>x.includes('@')||x.length===10)}
+function gkRandomCode(){const c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';document.getElementById('cpCode').value='GK'+Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>c[n%32]).join('')}
+async function setCouponVisibility(code,v){
+  const data={visibility:v,isPublic:v==='public'};
+  if(v==='public'){ if(!confirm(code+' सबको दिखेगा। Public करें?')) return; data.allowedContacts=[]; }
+  else{ data.allowedContacts=gkContacts(prompt('ग्राहक का phone या email:')); if(!data.allowedContacts.length){toast('सही phone या email डालें');return;} }
+  await db.collection("gumaniHubCoupons").doc(code).update(data);
+  toast("Coupon updated ✓"); loadAdminCoupons();
 }
 async function toggleCouponActive(code, nextActive){
   await db.collection("gumaniHubCoupons").doc(code).update({active:Boolean(nextActive)});
@@ -3938,8 +4026,12 @@ async function generateAdminCoupon(){
   const minOrderAmount = Number(document.getElementById("cpMin")?.value||0);
   const maxDiscount = Number(document.getElementById("cpMax")?.value||0);
   if(code.length<3 || !discountValue){ toast("Code aur value dalein"); return; }
+  const visibility=document.getElementById("cpVis").value, isPublic=visibility==='public';
+  const allowedContacts=isPublic?[]:gkContacts(document.getElementById("cpWho").value);
+  const expiresOn=document.getElementById("cpExp").value;
+  if(!isPublic&&!allowedContacts.length){ toast("ग्राहक का phone या email डालें"); return; }
   await db.collection("gumaniHubCoupons").doc(code).set({
-    code, discountType, discountValue, minOrderAmount, maxDiscount, active:true, usedCount:0,
+    code, discountType, discountValue, minOrderAmount, maxDiscount, active:true, usedCount:0, visibility, isPublic, allowedContacts, expiresOn,
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
   });
   toast("Coupon generated: " + code + " ✓");
