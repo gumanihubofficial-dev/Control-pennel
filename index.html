@@ -789,9 +789,9 @@ html body .gk-anim-mark{background:#ffb21e!important;border-radius:50%!important
 @media(prefers-reduced-motion:reduce){#gkPre svg *{animation:none;stroke-dashoffset:0}}
 </style>
 <div id="gkPre" role="status"><svg viewBox="0 0 120 120" aria-hidden="true"><path pathLength="1" d="M14 30h13l13 48h46l12-36H34"/><path pathLength="1" d="M68 52c-4-5-19-5-19 9s15 14 19 7v-7H60"/><path pathLength="1" d="M75 50v22M89 50 76 62l14 10"/><circle pathLength="1" cx="47" cy="93" r="7"/><circle pathLength="1" cx="81" cy="93" r="7"/></svg><b>Gumani kart</b><small>आपका डेटा लोड हो रहा है…</small></div>
-<script>(function(){var t=Date.now(),loaded=false;addEventListener('load',function(){loaded=true});
-var i=setInterval(function(){var ok=false;try{ok=loaded&&window._gkReady&&!window._gkRendering&&_gkBusyDepth===0}catch(e){}
-if(ok||Date.now()-t>15000){clearInterval(i);document.getElementById('gkPre').classList.add('out')}},100)})();</script>
+<script>(function(){var t=Date.now();
+var i=setInterval(function(){var ok=false;try{ok=window._gkReady&&!window._gkRendering&&_gkBusyDepth===0}catch(e){}
+if(ok||Date.now()-t>4000){clearInterval(i);document.getElementById('gkPre').classList.add('out')}},100)})();</script>
 
 <header class="topbar">
   <div class="brand">
@@ -854,9 +854,9 @@ if(ok||Date.now()-t>15000){clearInterval(i);document.getElementById('gkPre').cla
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 // For Firebase JS SDK v7.20.0 and later, measurementId is optional
 // Gumani Kart — active Firebase project configuration
@@ -1384,7 +1384,7 @@ function firebaseAuthErrorMessage(e){
   const messages = {
     "auth/unauthorized-domain":"यह वेबसाइट Firebase में Authorized Domains में जुड़ी नहीं है। Firebase Console → Authentication → Settings → Authorized domains में इस वेबसाइट का exact domain जोड़ें।",
     "auth/operation-not-allowed":"Firebase Console में Google Sign-in provider enable नहीं है। Authentication → Sign-in method → Google को Enable करें।",
-    "auth/popup-blocked":"ब्राउज़र ने Google Login popup रोक दिया। Redirect Login का प्रयास करें।",
+    "auth/popup-blocked":"ब्राउज़र ने Google Login popup रोक दिया। इस साइट के लिए popup Allow करके दोबारा दबाएँ।",
     "auth/popup-closed-by-user":"Google Login popup बंद कर दिया गया। दोबारा प्रयास करें।",
     "auth/cancelled-popup-request":"एक से अधिक Login popup खुले; एक बार फिर प्रयास करें।",
     "auth/network-request-failed":"नेटवर्क समस्या के कारण Firebase से संपर्क नहीं हो पाया। इंटरनेट जाँचें।",
@@ -1462,6 +1462,11 @@ function initFirebase(){
   }
 }
 
+function openAuthForCurrentPortal(){
+  if(!auth) initFirebase();
+  return googleLogin();
+}
+
 async function googleLogin(){
   const btn=document.getElementById("authActionBtn");
   if(_gkLoginInProgress)return;
@@ -1476,18 +1481,28 @@ async function googleLogin(){
   const provider=new firebase.auth.GoogleAuthProvider();
   provider.setCustomParameters({prompt:"select_account"});
 
-  // Android/mobile Chrome पर popup बंद होने की समस्या से बचने के लिए redirect login।
-  const isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||"");
-
   try{
-    await _gkPersistenceReady;
-    if(isMobile){
-      if(btn)btn.textContent="Opening Google sign-in…";
-      await auth.signInWithRedirect(provider);
+    // Google के popup/login को in-app browser (WhatsApp, Instagram, APK WebView) में रोक दिया जाता है।
+    if(/; wv\)|FBAN|FBAV|Instagram|Line\//i.test(navigator.userAgent||"")){
+      toast("इस ऐप के अंदर Google Login नहीं चलता। यह लिंक Chrome या Safari में खोलें।");
       return;
     }
-
-    const result=await auth.signInWithPopup(provider);
+    if(!/^https?:$/.test(location.protocol)){
+      toast("फ़ाइल सीधे खोलने पर Login नहीं चलता। वेबसाइट को https लिंक से खोलें।");
+      return;
+    }
+    // Popup को click के तुरंत बाद खोलना ज़रूरी है, इसलिए इससे पहले कोई await नहीं।
+    let result;
+    try{
+      result=await auth.signInWithPopup(provider);
+    }catch(popupError){
+      // Redirect तभी भरोसेमंद है जब साइट authDomain पर ही चल रही हो।
+      if(popupError.code==="auth/popup-blocked"&&location.hostname===firebaseConfig.authDomain){
+        await auth.signInWithRedirect(provider);
+        return;
+      }
+      throw popupError;
+    }
     if(!result||!result.user)throw new Error("Google ने Firebase user result नहीं दिया।");
 
     currentUser=result.user;
@@ -4126,7 +4141,7 @@ renderWorkspace();
 </script>
 
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <style>
 #gkOfficeGpsCard,#gkRiderGpsCard{border:1px solid #dce6f2;border-radius:20px;padding:16px;margin:14px 0;background:linear-gradient(145deg,#fff,#f5f9ff);box-shadow:0 10px 28px rgba(15,39,68,.07)}
 #gkOfficeGpsCard h3,#gkRiderGpsCard h3{margin:0 0 6px;color:#10233f}#gkOfficeGpsCard p,#gkRiderGpsCard p{font-size:12px;color:#64748b;line-height:1.5}#gkOfficeGpsCard input,#gkRiderGpsCard input{width:100%;padding:11px;border:1px solid #d5dfec;border-radius:11px;margin:5px 0 10px}#gkOfficeGpsCard button,#gkRiderGpsCard button{border:0;border-radius:12px;padding:11px 14px;background:#145fbd;color:#fff;font-weight:800;margin:4px 5px 4px 0}#gkOfficeGpsCard .gk-gps-status,#gkRiderGpsCard .gk-gps-status{font-size:12px;color:#475569;margin-top:9px}#gkOfficeMiniMap,#gkRiderMiniMap{height:210px;border-radius:14px;margin-top:10px;background:#eaf1f8}
