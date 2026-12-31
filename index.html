@@ -781,14 +781,23 @@ html body .gk-anim-mark{background:#ffb21e!important;border-radius:50%!important
 <style>
 #gkPre{position:fixed;inset:0;z-index:999999;display:grid;place-content:center;justify-items:center;gap:14px;background:#0c3b38;color:#fff;font-family:'Baloo 2',system-ui,sans-serif;transition:opacity .6s,visibility .6s}
 #gkPre.out{opacity:0;visibility:hidden}
-#gkPre svg{width:150px;height:150px}
-#gkPre svg *,.gk-loader-overlay svg *{fill:none;stroke:#ffb21e;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;animation:gkDraw 2.4s ease-in-out infinite}
-#gkPre svg *:nth-child(2),#gkPre svg *:nth-child(3){stroke:#fff;animation-delay:.2s}
+#gkPre svg.old{width:150px;height:150px}
+#gkPre svg.old *,.gk-loader-overlay svg *{fill:none;stroke:#ffb21e;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;animation:gkDraw 2.4s ease-in-out infinite}
+#gkPre svg.old *:nth-child(2),#gkPre svg.old *:nth-child(3){stroke:#fff;animation-delay:.2s}
 @keyframes gkDraw{45%,75%{stroke-dashoffset:0}100%{stroke-dashoffset:-1}}
 #gkPre b{font-size:30px}#gkPre small{opacity:.75}
-@media(prefers-reduced-motion:reduce){#gkPre svg *{animation:none;stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){#gkPre svg.old *{animation:none;stroke-dashoffset:0}}
 </style>
-<div id="gkPre" role="status"><svg viewBox="0 0 120 120" aria-hidden="true"><path pathLength="1" d="M14 30h13l13 48h46l12-36H34"/><path pathLength="1" d="M68 52c-4-5-19-5-19 9s15 14 19 7v-7H60"/><path pathLength="1" d="M75 50v22M89 50 76 62l14 10"/><circle pathLength="1" cx="47" cy="93" r="7"/><circle pathLength="1" cx="81" cy="93" r="7"/></svg><b>Gumani kart</b><small>आपका डेटा लोड हो रहा है…</small></div>
+<style>#gkPre{background:radial-gradient(circle at 50% 40%,#26345c,#0d1328 70%)}#gkPre svg{width:220px;height:auto}#gkPre b,#gkPre small{color:#ffe9c2}
+#gkPre .dial{transform-origin:100px 100px;animation:gkDial 1.6s cubic-bezier(.6,0,.3,1) infinite}@keyframes gkDial{50%{transform:rotate(140deg)}100%{transform:rotate(360deg)}}
+#gkPre .shk{animation:gkLock 1.2s ease-in forwards}@keyframes gkLock{0%,40%{transform:translateY(-14px)}100%{transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){#gkPre .dial,#gkPre .shk{animation:none}}</style>
+<div id="gkPre" role="status"><svg viewBox="0 0 200 200" class="lock" aria-hidden="true">
+<circle class="dial" cx="100" cy="100" r="90" fill="none" stroke="#d9a520" stroke-width="8" stroke-dasharray="4 10"/>
+<circle cx="100" cy="100" r="76" fill="#141b2e" stroke="#ffd45c" stroke-width="3"/>
+<path class="shk" d="M82 68V50a18 18 0 0 1 36 0v18" fill="none" stroke="#e8edf7" stroke-width="9" stroke-linecap="round"/>
+<rect x="68" y="66" width="64" height="38" rx="8" fill="#ffc738"/><path d="M100 76a6 6 0 0 1 3 11l2 9H95l2-9a6 6 0 0 1 3-11z" fill="#141b2e"/>
+<g fill="#f2b98a" stroke="#141b2e" stroke-width="2.5"><path d="M76 148h48v24H76z"/><rect x="62" y="108" width="20" height="38" rx="10"/><rect x="81" y="105" width="20" height="42" rx="10"/><rect x="100" y="105" width="20" height="42" rx="10"/><rect x="119" y="109" width="19" height="37" rx="9.5"/><rect x="66" y="132" width="54" height="19" rx="9.5"/></g></svg><b>Gumani Kart Admin</b><small>पूरा कंट्रोल आपकी मुट्ठी में</small></div>
 <script>(function(){var t=Date.now();
 var i=setInterval(function(){var ok=false;try{ok=window._gkReady&&!window._gkRendering&&_gkBusyDepth===0}catch(e){}
 if(ok||Date.now()-t>4000){clearInterval(i);document.getElementById('gkPre').classList.add('out')}},100)})();</script>
@@ -4267,6 +4276,63 @@ newOrder.statusHistory={Confirmed:new Date().toISOString()};
 ['deliveredAt','deliveredBy','customerRating','customerReview','customerRatedAt','pickedUpBy','dispatchedRiderUid','riderUid','riderLocation','qrUsed','deliveryQrUsed','customerSignature','statusLocked'].forEach(k=>delete newOrder[k]);await db.collection('gumaniHubOrders').doc(rt).set(newOrder,{merge:true});await rr.update({status:'Exchange Approved',exchangeOrderId:rt,approvedAt:firebase.firestore.FieldValue.serverTimestamp(),approvedBy:currentUser.uid,statusHistory:{...(r.statusHistory||{}),'Exchange Approved':new Date().toISOString()}});await oldRef.update({exchangeStatus:'Exchange Approved',exchangeOrderId:rt,exchangeUsed:true,exchangeCompletedAt:firebase.firestore.FieldValue.serverTimestamp()});});toast('Exchange approved. New RT order created ✓');loadAdminExchangeRequests();}catch(e){console.error(e);toast(e.message||'Approval failed');}}
 async function rejectGkExchange(id){if(!isAuthorizedAdmin(currentUser)){toast('Admin access required');return;}try{await db.collection('gumaniHubReturns').doc(id).update({status:'Rejected',rejectedAt:firebase.firestore.FieldValue.serverTimestamp(),rejectedBy:currentUser.uid});toast('Exchange request rejected');loadAdminExchangeRequests();}catch(e){toast('Could not reject request');}}
 
+</script>
+<script>
+(()=>{
+const ref=()=>db.collection('gumaniHubBookings');
+const ok=p=>p&&String(p.status||'').toLowerCase()==='approved';
+function section(box,id,title){
+  box.querySelector('#'+id)?.remove();
+  const d=document.createElement('details');d.id=id;d.className='card';d.style.marginBottom='16px';
+  d.innerHTML=`<summary style="font-weight:800;font-size:17px;cursor:pointer">${title}</summary><div></div>`;
+  box.prepend(d);return d.lastElementChild;
+}
+const info=b=>`<b>${safe(b.type)} — ${safe(b.trackingId)}</b><p>${safe(b.date)}, ${safe(b.time)}<br>${safe(b.customer)}, <a href="tel:${safe(b.phone)}">${safe(b.phone)}</a><br>${safe(b.address)}<br>${safe(b.work)}</p><p><b>Status: ${safe(b.status)}</b></p>`;
+const block=html=>{const e=document.createElement('div');e.style.cssText='border-top:1px solid #dbe3ee;padding:14px 0';e.innerHTML=html;return e;};
+const btn=(parent,text,fn)=>{const b=document.createElement('button');b.type='button';b.className='btn btn-primary';b.style.margin='6px 6px 0 0';b.textContent=text;b.onclick=async()=>{b.disabled=true;try{await fn();toast('Updated');}catch(e){console.warn(e);toast('Update nahi hua. Permission ya internet check karein.');b.disabled=false;}};parent.append(b);};
+const closed=b=>['Completed and closed','Cancelled'].includes(b.status);
+const watch={};
+function listen(key,query,el,draw){
+  watch[key]?.();
+  watch[key]=query.onSnapshot(q=>{el.textContent='';const rows=q.docs.map(d=>({id:d.id,...d.data()})).filter(b=>!closed(b));if(!rows.length)el.append(block('Abhi koi booking nahi hai.'));rows.forEach(b=>el.append(draw(b)));},e=>{el.textContent='Bookings load nahi hui: '+e.message;});
+}
+function workerPanel(box){
+  if(!ok(getEffectiveRiderProfile()))return;
+  const uid=getEffectiveRiderProfile().uid||getEffectiveRiderProfile().id;
+  listen('worker',ref().where('workerUid','==',uid),section(box,'gkWorker','🔧 Worker Panel'),b=>{
+    const e=block(info(b));
+    if(['Confirmed','Arranging worker'].includes(b.status))btn(e,'Main pahunch gaya',()=>ref().doc(b.id).update({status:'At your doorstep'}));
+    if(['At your doorstep','Work in progress'].includes(b.status))btn(e,'Kaam complete ho gaya',()=>ref().doc(b.id).update({status:'Completed and closed'}));
+    return e;
+  });
+}
+async function arrange(box,id){
+  const el=section(box,id,'🧰 Worker Arranging');
+  try{
+    const workers=(await db.collection('gumaniHubRiders').get()).docs.map(d=>({uid:d.id,...d.data()})).filter(ok);
+    listen(id,ref(),el,b=>{
+      const e=block(info(b));
+      const s=document.createElement('select');s.style.cssText='width:100%;padding:10px';
+      s.add(new Option('Worker chunein',''));workers.forEach(w=>s.add(new Option(`${w.name} (${w.phone})`,w.uid)));s.value=b.workerUid||'';e.append(s);
+      btn(e,'Arrange worker',async()=>{const w=workers.find(x=>x.uid===s.value);if(!w)throw new Error('Worker chunein');await ref().doc(b.id).update({workerUid:w.uid,workerName:w.name,workerPhone:w.phone,status:'Arranging worker'});});
+      const st=document.createElement('select');st.style.cssText='width:100%;padding:10px;margin-top:8px';
+      ['Requested','Confirmed','Arranging worker','At your doorstep','Work in progress','Completed and closed','Cancelled'].forEach(x=>st.add(new Option(x,x)));st.value=b.status;e.append(st);
+      btn(e,'Status update karein',()=>ref().doc(b.id).update({status:st.value}));
+      return e;
+    });
+  }catch(e){el.textContent='Workers load nahi hue: '+e.message;}
+}
+function banner(box){
+  if(!isAuthorizedAdmin(currentUser))return;
+  const el=section(box,'gkBanner','📣 Home Offer Banner');
+  el.innerHTML=`<form>${[['label','Chhoti heading'],['title','Badi heading'],['text','Details'],['date','Launch / offer date']].map(([n,l])=>`<label class="field"><span>${l}</span><input name="${n}" type="${n==='date'?'date':'text'}"></label>`).join('')}<label class="field"><span>Website par</span><select name="active"><option value="1">Offer banner dikhayein</option><option value="">Normal banner</option></select></label><button class="btn btn-primary">Publish</button></form>`;
+  const f=el.firstElementChild,doc=db.collection('gumaniHubSettings').doc('homeBanner');
+  doc.get().then(d=>{const v=d.data();if(v){['label','title','text','date'].forEach(n=>f.elements[n].value=v[n]||'');f.elements.active.value=v.active?'1':'';}}).catch(e=>console.warn(e));
+  f.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(f));v.active=!!v.active;doc.set(v).then(()=>toast('Banner publish ho gaya'),x=>toast('Publish nahi hua: '+x.message));};
+}
+const after=(fn,extra)=>function(box){const r=fn.apply(this,arguments);Promise.resolve(r).then(()=>extra(box));return r;};
+renderAdminPortal=after(renderAdminPortal,box=>{if(isAuthorizedAdmin(currentUser)){arrange(box,'gkArrangeA');banner(box);}});
+})();
 </script>
 </body>
 </html>
