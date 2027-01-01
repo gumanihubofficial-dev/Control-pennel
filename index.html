@@ -4334,5 +4334,207 @@ const after=(fn,extra)=>function(box){const r=fn.apply(this,arguments);Promise.r
 renderAdminPortal=after(renderAdminPortal,box=>{if(isAuthorizedAdmin(currentUser)){arrange(box,'gkArrangeA');banner(box);}});
 })();
 </script>
+<script>
+(function(){
+const CAT='Cosmetic & Makeup';
+const OPT={
+ Type:['Lipstick','Liquid Lipstick','Lip Gloss','Lip Balm','Kajal','Eyeliner','Mascara','Eyeshadow','Foundation','Compact Powder','Concealer','Primer','BB / CC Cream','Blush','Highlighter','Nail Polish','Makeup Remover','Setting Spray','Brush / Sponge','Sindoor','Bindi','Makeup Kit'],
+ Brand:['Lakme','Maybelline','L’Oreal Paris','Sugar','Elle 18','Nykaa','Colorbar','Faces Canada','Swiss Beauty','Insight','Blue Heaven','MARS','Shringar','Other'],
+ Shade:['Not applicable','Red','Maroon','Pink','Nude','Brown','Coral','Plum','Orange','Black','Ivory','Beige','Natural','Honey','Transparent','Multicolour'],
+ Finish:['Not applicable','Matte','Glossy','Creamy','Satin','Shimmer','Dewy','Natural'],
+ Skin:['All skin types','Oily','Dry','Combination','Sensitive'],
+ Size:['1 pc','2 g','3.6 g','4 g','5 ml','6 ml','9 g','18 ml','30 ml','50 ml','100 ml','Set']
+};
+const LABEL={Type:'Product type *',Brand:'Brand / Company *',Shade:'Shade / Colour',Finish:'Finish',Skin:'Skin type',Size:'Net quantity'};
+const $=id=>document.getElementById(id);
+const oldCats=window.getGkCatalogCategories;
+window.getGkCatalogCategories=()=>[...new Set([...oldCats(),CAT])].sort((a,b)=>a.localeCompare(b));
+function build(p){
+ const after=$(p+'ClothingFields');if(!after||$(p+'MakeupFields'))return;
+ const box=document.createElement('div');box.id=p+'MakeupFields';box.className='card';box.style.cssText='display:none;margin:14px 0';
+ box.innerHTML='<h3>💄 Cosmetic &amp; Makeup — Details</h3><div class="row-2">'+Object.keys(OPT).map(k=>`<label class="field"><span>${LABEL[k]}</span><select id="${p}Mk${k}">${k==='Type'||k==='Brand'?'<option value="">चुनें</option>':''}${OPT[k].map(v=>`<option>${v}</option>`).join('')}</select></label>`).join('')+
+ `<label class="field"><span>Other brand का नाम</span><input id="${p}MkOther" placeholder="असली company का नाम"></label><label class="field"><span>Expiry date</span><input id="${p}MkExpiry" type="date"></label></div>`;
+ after.after(box);
+}
+const oldToggle=window.toggleGkClothingFields;
+window.toggleGkClothingFields=function(p){
+ oldToggle(p);build(p);
+ const box=$(p+'MakeupFields'),on=$(p+'Cat')?.value===CAT;if(!box)return;
+ box.style.display=on?'block':'none';
+ const m=$(p+'MeasureType');
+ if(on&&m&&m.value!=='quantity'){m.value='quantity';window.catalogMeasureChanged?.(p)}
+};
+const oldRead=window.gkReadClothingCatalog;
+window.gkReadClothingCatalog=function(p,category){
+ if(category!==CAT)return oldRead(p,category);
+ const v=k=>($(p+'Mk'+k)?.value||'').trim();
+ const brand=v('Brand')==='Other'?v('Other'):v('Brand');
+ if(!v('Type')||!brand)throw new Error('Makeup के लिए Product type और Brand चुनें।');
+ const expiry=v('Expiry');
+ if(expiry&&expiry<new Date().toISOString().slice(0,10))throw new Error('Expired product upload नहीं हो सकता।');
+ const shade=v('Shade')==='Not applicable'?'':v('Shade');
+ let name=($(p+'Name')?.value||'').trim();
+ if(shade&&!name.toLowerCase().includes(shade.toLowerCase()))name+=' - '+shade;
+ return {name,isMakeup:true,brand,subCategory:v('Type'),shade,finish:v('Finish'),skinType:v('Skin'),netContent:v('Size'),expiryDate:expiry};
+};
+})();
+</script>
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const oldRead=window.gkReadClothingCatalog;
+window.gkReadClothingCatalog=function(p,category){
+  const meta=oldRead(p,category),raw=($(p+'StockCount')?.value||'').trim(),n=Number(raw);
+  if(!raw||!Number.isInteger(n)||n<1)throw new Error('Stock कितना है, वह डालें (कम से कम 1)।');
+  return {...meta,stockCount:n};
+};
+async function edit(id){
+  const raw=prompt('अब कितना stock है? (0 = Out of Stock)');if(raw===null)return;
+  const n=Number(raw);if(raw.trim()===''||!Number.isInteger(n)||n<0){toast('सही संख्या डालें');return}
+  try{await db.collection('gumaniHubProducts').doc(id).update({stockCount:n});toast('Stock update हो गया: '+n)}catch(e){toast('Stock update नहीं हुआ। Firestore rules जाँचें।')}
+}
+function paint(){
+  for(const p of ['ap','sp']){
+    const price=$(p+'Price');
+    if(price&&!$(p+'StockCount'))price.closest('.row-3').insertAdjacentHTML('afterend',`<label class="field"><span>📦 Stock कितना है? *</span><input id="${p}StockCount" type="number" min="1" step="1" placeholder="जैसे 10"></label>`);
+  }
+  document.querySelectorAll('[onclick*="deleteCatalogItem("]').forEach(b=>{
+    const id=b.getAttribute('onclick').match(/deleteCatalogItem\(\s*['"]([^'"]+)/)?.[1];
+    if(!id||b.dataset.stock)return;b.dataset.stock=1;
+    const s=document.createElement('button');s.type='button';s.className=b.className;s.textContent='📦 Stock';s.onclick=e=>{e.stopPropagation();edit(id)};b.before(s);
+  });
+}
+new MutationObserver(paint).observe(document.body,{childList:true,subtree:true});paint();
+})();
+</script>
+<script>
+window.GK_SALON_ADMIN=true;
+(function(){
+const UPI='Q091541651@ybl',ADV=20,STEP=15,ADMIN='gumanihub.official@gmail.com',FLOW=['Pending','Confirmed','Working','Done'];
+const ADM=!!window.GK_SALON_ADMIN,F=()=>firebase.firestore.FieldValue.serverTimestamp();
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const user=()=>firebase.auth().currentUser,say=m=>window.toast?toast(m):alert(m);
+const ymd=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const mins=t=>+t.slice(0,2)*60+ +t.slice(3,5),hm=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+let salons={},books={},off=null;
+const OWN={'gumani-salon':{name:'Gumani Salon',address:'Gumani Kart\'s own salon',open:'09:00',close:'20:00',photo:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#fff3b0"/><stop offset=".5" stop-color="#e0a93b"/><stop offset="1" stop-color="#fff0a8"/></linearGradient><radialGradient id="b"><stop stop-color="#6d1f5c"/><stop offset="1" stop-color="#190a22"/></radialGradient></defs><rect width="640" height="300" fill="url(#b)"/><g fill="none" stroke="url(#g)" stroke-width="7" stroke-linecap="round"><circle cx="275" cy="80" r="19"/><circle cx="365" cy="80" r="19"/><path d="M290 92L370 25M350 92L270 25"/></g><text x="320" y="190" font-family="Georgia,serif" font-size="66" font-weight="bold" text-anchor="middle" fill="url(#g)">Gumani Salon</text><text x="320" y="240" font-size="24" text-anchor="middle" fill="#fbe7ff">Hair and beauty</text><g fill="#fff3b0"><path d="M90 60l6 18 18 6-18 6-6 18-6-18-18-6 18-6zM550 190l5 15 15 5-15 5-5 15-5-15-15-5 15-5z"/></g></svg>')}};
+document.body.insertAdjacentHTML('beforeend',`<style>#slBtn{position:fixed;left:12px;bottom:90px;z-index:9998;border:0;border-radius:99px;padding:12px 16px;background:#0f766e;color:#fff;font-weight:800;box-shadow:0 6px 18px #0005}
+#slBox{position:fixed;inset:0;z-index:9999;background:#f0fdfa;color:#111;overflow:auto;padding:14px;display:none}
+.slC{background:#fff;color:#111;border:1px solid #99f6e4;border-radius:14px;padding:12px;margin:10px 0}.slC img{width:100%;height:150px;object-fit:cover;border-radius:10px}
+#slBox input,#slBox select{width:100%;box-sizing:border-box;padding:10px;margin:5px 0;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#111}
+#slBox button{border:0;border-radius:8px;padding:10px 14px;margin:4px 4px 0 0;background:#0f766e;color:#fff;font-weight:700}.slN{font-size:44px;font-weight:900;color:#0f766e}</style>
+<button id="slBtn" type="button">💈 ${ADM?'Salon Admin':'Salon Booking'}</button><div id="slBox"><button data-a="close">✕ Close</button><div id="slForm"></div><div id="slSalons"></div><div id="slList"></div></div>`);
+async function open(){
+  if(!user())return say('Please sign in first.');
+  if(ADM&&user().email!==ADMIN)return say('Admin only.');
+  $('slBox').style.display='block';
+  try{
+    const s=await db.collection('gumaniSalons').get();salons={...OWN};s.forEach(d=>salons[d.id]=d.data());drawSalons();
+    const c=db.collection('gumaniSalonBookings');
+    off?.();off=(ADM?c.orderBy('createdAt','desc').limit(100):c.where('uid','==',user().uid)).onSnapshot(q=>{books={};q.forEach(d=>books[d.id]=d.data());drawBooks()},()=>say('Could not open bookings. Check Firestore rules.'));
+  }catch(e){say('Could not load salons. Check Firestore rules.')}
+}
+const addForm=()=>`<div class="slC"><h3>Add a new salon</h3><input id="slName" placeholder="Salon name"><input id="slAddr" placeholder="Full address"><label>Opening time<input id="slOpen" type="time" value="09:00"></label><label>Closing time<input id="slClose" type="time" value="20:00"></label><label>Salon photo<input id="slPhoto" type="file" accept="image/*"></label><button data-a="add">Save Salon</button></div>`;
+function drawSalons(){
+  $('slForm').innerHTML=ADM?addForm():'<button data-a="new">➕ Add your salon</button>';
+  $('slSalons').innerHTML=Object.entries(salons).filter(([,s])=>ADM||s.status!=='pending').map(([id,s])=>`<div class="slC"><img src="${esc(s.photo)}" alt=""><h3>${esc(s.name)}</h3><p>📍 ${esc(s.address)}<br>🕘 ${esc(s.open)} – ${esc(s.close)}</p>${ADM?`${s.status==='pending'?`<b>⏳ Waiting for approval</b><br><button data-a="ok" data-id="${id}">✅ Approve</button>`:''}<button data-a="del" data-id="${id}">Remove</button>`:`<button data-a="pick" data-id="${id}">Book a number</button>`}</div>`).join('')||'<p>No salon available yet.</p>';
+}
+function pick(id){
+  const t=new Date(),days=[0,1,2,3].map(i=>{const d=new Date(t);d.setDate(d.getDate()+i);return ymd(d)});
+  $('slForm').innerHTML=`<div class="slC"><h3>${esc(salons[id].name)}</h3><input id="slCn" placeholder="Your name"><input id="slCm" inputmode="numeric" maxlength="10" placeholder="Mobile number"><select id="slDay">${days.map(d=>`<option>${d}</option>`).join('')}</select><p>Your time is set automatically (15 minutes per number).</p><button data-a="pay" data-id="${id}">Make a Payment (₹${ADV})</button><div id="slPay"></div></div>`;
+  $('slBox').scrollTop=0;
+}
+function pay(id){
+  if(!$('slCn').value.trim()||!/^[6-9]\d{9}$/.test($('slCm').value))return say('Enter your name and a valid mobile number.');
+  const uri='upi://pay?'+new URLSearchParams({pa:UPI,pn:'Gumani Kart',am:ADV,cu:'INR',tn:'Salon advance'});
+  $('slPay').innerHTML=`<p><img style="width:220px;height:220px" src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(uri)}" alt="UPI QR"><br><a href="${uri}">Pay ₹${ADV} with a UPI app</a></p><input id="slUtr" inputmode="numeric" maxlength="12" placeholder="12-digit UTR after payment"><button data-a="book" data-id="${id}">Send booking</button>`;
+}
+async function book(id,btn){
+  const s=salons[id],date=$('slDay').value,utr=$('slUtr').value.trim();
+  if(!/^\d{12}$/.test(utr))return say('Enter a valid 12-digit UTR.');
+  btn.disabled=true;
+  const day=db.collection('gumaniSalonDays').doc(id+'_'+date),tid='GKS-'+Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,5).toUpperCase();
+  try{
+    await db.runTransaction(async t=>{
+      const old=(await t.get(day)).data()||{n:0,last:0},now=new Date();
+      let slot=old.n?old.last+STEP:mins(s.open);
+      if(date===ymd(now))slot=Math.max(slot,Math.ceil((now.getHours()*60+now.getMinutes())/STEP)*STEP);
+      if(slot+STEP>mins(s.close))throw new Error('full');
+      t.set(day,{n:old.n+1,last:slot});
+      t.set(db.collection('gumaniSalonBookings').doc(tid),{uid:user().uid,salonId:id,salon:s.name,address:s.address,name:$('slCn').value.trim(),mobile:$('slCm').value,date,time:hm(slot),number:old.n+1,advance:ADV,utr,status:'Pending',createdAt:F()});
+    });
+    $('slForm').innerHTML='';say('Booking sent. It is confirmed after the payment check.');
+  }catch(e){btn.disabled=false;say(e.message==='full'?'All slots are full for this day. Choose another date.':'Booking failed. Check Firestore rules.')}
+}
+function drawBooks(){
+  $('slList').innerHTML='<h3>'+(ADM?'All bookings':'My bookings')+'</h3>'+(Object.entries(books).sort((a,b)=>(b[1].date+b[1].time).localeCompare(a[1].date+a[1].time)).map(([id,b])=>{
+    const i=FLOW.indexOf(b.status),next=FLOW[i+1];
+    return `<div class="slC"><b>Request #${+(b.reqNo||b.number)}</b>${i>0?`<div class="slN">#${+b.number}</div>`:''}<br><b>${esc(b.salon)}</b><br>📍 ${esc(b.address)}<br>📅 ${esc(b.date)} ${i>0?'⏰ '+esc(b.time):''}<br>${esc(b.name)} · ${esc(b.mobile)}<br>Tracking ID: <b>${id}</b><br>${b.status==='Cancelled'?'❌ Rejected / Cancelled':FLOW.map((x,k)=>(k<=i?'✅ ':'⬜ ')+x).join(' → ')}${ADM?`<br>UTR: ${esc(b.utr)}<br>${next&&i>=0?`<button data-a="next" data-id="${id}">${i===0?'✅ Approve':next}</button><button data-a="cancel" data-id="${id}">${i===0?'❌ Reject':'Cancel'}</button>`:''}`:''}${i>0?`<br><button data-a="inv" data-id="${id}">⬇ Invoice</button>`:''}</div>`;
+  }).join('')||'<p>No bookings yet.</p>');
+}
+function invoice(id){
+  const b=books[id],c=document.createElement('canvas');c.width=720;c.height=960;const g=c.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,720,960);g.textAlign='center';
+  const put=(t,y,size=28,color='#111')=>{g.fillStyle=color;g.font=`bold ${size}px sans-serif`;g.fillText(t,360,y,680)};
+  put('Gumani Kart · Salon Invoice',70,34,'#0f766e');put('Your number',150);put('#'+b.number,300,150,'#0f766e');
+  [b.salon,b.address,'Date: '+b.date+'   Time: '+b.time,b.name+'  '+b.mobile,'Tracking ID: '+id,'Status: '+b.status,'Advance paid: ₹'+b.advance].forEach((t,k)=>put(t,390+k*55));
+  if(b.bill!=null){put('Total bill: ₹'+b.bill,800);put('Balance due: ₹'+Math.max(0,b.bill-b.advance),860,36,'#b91c1c')}else put('₹'+b.advance+' will be deducted from your final bill.',820);
+  const a=document.createElement('a');a.href=c.toDataURL('image/png');a.download='invoice-'+id+'.png';a.click();
+}
+const shrink=file=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>{const k=Math.min(1,640/im.width),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.7));URL.revokeObjectURL(im.src)};im.onerror=no;im.src=URL.createObjectURL(file)});
+$('slBtn').onclick=open;
+$('slBox').onclick=async e=>{
+  const btn=e.target.closest('[data-a]');if(!btn)return;const {a,id}=btn.dataset,ref=id&&db.collection('gumaniSalonBookings').doc(id);
+  try{
+    if(a==='close'){$('slBox').style.display='none';off?.();off=null}
+    else if(a==='new'){if(!user())return say('Please sign in first.');$('slForm').innerHTML=addForm()}
+    else if(a==='ok'){await db.collection('gumaniSalons').doc(id).update({status:'approved'});open()}
+    else if(a==='pick')pick(id);else if(a==='pay')pay(id);else if(a==='book')await book(id,btn);else if(a==='inv')invoice(id);
+    else if(a==='add'){
+      if(!user())return say('Please sign in first.');
+      const name=$('slName').value.trim(),address=$('slAddr').value.trim(),file=$('slPhoto').files[0];
+      if(!name||!address||!file)return say('Add the name, address and photo.');
+      await db.collection('gumaniSalons').add({name,address,open:$('slOpen').value,close:$('slClose').value,photo:await shrink(file),ownerUid:user().uid,status:ADM?'approved':'pending'});await open();say(ADM?'Salon saved.':'Salon sent. It shows after admin approval.');
+    }
+    else if(a==='del'){await db.collection('gumaniSalons').doc(id).delete();open()}
+    else if(a==='cancel')await ref.update({status:'Cancelled'});
+    else if(a==='next'){
+      const next=FLOW[FLOW.indexOf(books[id].status)+1],up={status:next};
+      if(next==='Done'){const v=prompt('Total bill amount? (₹)');if(!v||!(+v>=0))return;up.bill=+v}
+      if(next==='Confirmed'){
+        btn.disabled=true;
+        const b=books[id],req=x=>+(x.reqNo||x.number),sl=salons[b.salonId];
+        if(!sl)return say('This salon has been removed.');
+        const q=await db.collection('gumaniSalonBookings').where('salonId','==',b.salonId).where('date','==',b.date).get();
+        const live=q.docs.filter(d=>d.id!==id&&d.data().status!=='Cancelled').map(d=>d.data()),done=live.filter(x=>x.status!=='Pending');
+        let n=1+live.filter(x=>req(x)<req(b)).length;
+        while(done.some(x=>+x.number===n))n++;
+        let slot=mins(sl.open)+(n-1)*STEP;const now=new Date();
+        if(b.date===ymd(now))slot=Math.max(slot,Math.ceil((now.getHours()*60+now.getMinutes())/STEP)*STEP);
+        while(done.some(x=>x.time===hm(slot)))slot+=STEP;
+        if(slot+STEP>mins(sl.close)){btn.disabled=false;return say('Slots are full for this day.')}
+        Object.assign(up,{number:n,time:hm(slot),reqNo:req(b)});
+      }
+      await ref.update(up);
+    }
+  }catch(err){console.warn(err);say('Something went wrong. Check Firestore rules.')}
+};
+})();
+</script>
+<script>
+new MutationObserver(()=>{
+  const add=document.querySelector('#slForm [data-a="add"]');
+  if(!add||document.getElementById('slDemo'))return;
+  const b=document.createElement('button');b.id='slDemo';b.type='button';b.textContent='🧪 Add test salon';
+  b.onclick=async()=>{
+    b.disabled=true;
+    const c=document.createElement('canvas');c.width=640;c.height=360;const g=c.getContext('2d');
+    g.fillStyle='#0f766e';g.fillRect(0,0,640,360);g.fillStyle='#fff';g.font='bold 60px sans-serif';g.textAlign='center';g.fillText('✂ Test Salon',320,200);
+    try{await db.collection('gumaniSalons').doc('test-salon').set({name:'Test Salon (Demo)',address:'Test address, Main Road',open:'09:00',close:'20:00',photo:c.toDataURL('image/jpeg',.8)});document.getElementById('slBtn').click()}
+    catch(e){alert('Could not add the test salon. Check Firestore rules.');b.disabled=false}
+  };
+  add.after(b);
+}).observe(document.body,{childList:true,subtree:true});
+</script>
 </body>
 </html>
